@@ -560,15 +560,6 @@ return view.extend({
 	}
 });
 
-function _parseStatusJson(raw) {
-	try {
-		if (!raw || typeof raw !== 'string') return {};
-		return JSON.parse(raw);
-	} catch (e) {
-		return {};
-	}
-}
-
 function _refreshStatus(mapObj) {
 	return L.resolveDefault(callGetStatus(), {}).then(st => {
 		_latestStatus = (st && typeof st === 'object') ? st : {};
@@ -761,12 +752,28 @@ function _showDeployModal(domain, mapObj) {
 					certIn.value = '';
 					combinedIn.value = '/etc/haproxy/cert.pem';
 					reloadIn.value = '/etc/init.d/haproxy reload';
+				} else if (this.value === 'headscale') {
+					nameIn.value = 'Headscale';
+					fullchainIn.value = '/etc/headscale/tls.crt';
+					keyIn.value = '/etc/headscale/tls.key';
+					certIn.value = '';
+					combinedIn.value = '';
+					reloadIn.value = '/etc/init.d/headscale restart';
+				} else if (this.value === 'ttyd') {
+					nameIn.value = 'ttyd';
+					fullchainIn.value = '/etc/ttyd/cert.crt';
+					keyIn.value = '/etc/ttyd/cert.key';
+					certIn.value = '';
+					combinedIn.value = '';
+					reloadIn.value = '/etc/init.d/ttyd reload';
 				}
 			}
 		}, [
 			E('option', { 'value': '' }, _('-- Apply Preset (Optional) --')),
 			E('option', { 'value': 'uhttpd' }, _('uHTTPd (/etc/uhttpd.crt + .key)')),
-			E('option', { 'value': 'haproxy' }, _('HAProxy (/etc/haproxy/cert.pem)'))
+			E('option', { 'value': 'haproxy' }, _('HAProxy (/etc/haproxy/cert.pem)')),
+			E('option', { 'value': 'headscale' }, _('Headscale (/etc/headscale/tls.crt + .key)')),
+			E('option', { 'value': 'ttyd' }, _('ttyd (/etc/ttyd/cert.crt + .key)'))
 		]);
 
 		function validatePathField(p) {

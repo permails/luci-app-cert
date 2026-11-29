@@ -9,9 +9,6 @@ msgstr ""
 msgid "Certificate Manager"
 msgstr "证书管理"
 
-msgid "Configure"
-msgstr "配置"
-
 msgid "Log View"
 msgstr "日志查看"
 
@@ -23,12 +20,6 @@ msgstr "全局配置"
 
 msgid "Account email"
 msgstr "账户邮箱"
-
-msgid "Enable debug logging"
-msgstr "启用调试日志"
-
-msgid "Found DDNS domains"
-msgstr "发现 DDNS 域名"
 
 msgid "Import"
 msgstr "导入"
@@ -72,14 +63,8 @@ msgstr "Webroot 目录"
 msgid "DNS API"
 msgstr "DNS API 服务商"
 
-msgid "See instructions"
-msgstr "查看说明"
-
 msgid "Alternative DNS API options"
 msgstr "备选 DNS API 选项"
-
-msgid "DNS API credentials"
-msgstr "DNS API 凭据"
 
 msgid "Challenge Alias"
 msgstr "Challenge 别名"
@@ -93,9 +78,6 @@ msgstr "等待 DNS 生效（秒）"
 msgid "Key type"
 msgstr "密钥类型"
 
-msgid "ACME server URL"
-msgstr "ACME 服务器 URL"
-
 msgid "Use staging server"
 msgstr "使用测试服务器 (Staging)"
 
@@ -105,38 +87,8 @@ msgstr "续期周期（天）"
 msgid "Certificate Profile"
 msgstr "证书配置文件"
 
-msgid "Runtime & Auto-Renewal Status"
-msgstr "运行与自动续期状态"
-
-msgid "Service: Enabled"
-msgstr "服务：已启用"
-
-msgid "Service: Disabled"
-msgstr "服务：未启用"
-
-msgid "Auto-Renew Cron: Active"
-msgstr "自动续期 Cron：已激活"
-
-msgid "Auto-Renew Cron: Missing / Inactive"
-msgstr "自动续期 Cron：缺失/未运行"
-
-msgid "Enable & Start Auto-Renewal"
-msgstr "启用并开启自动续期"
-
-msgid "Save & Issue / Renew All"
-msgstr "保存并立即申请 / 续期全部"
-
 msgid "Force Renew All"
 msgstr "强制续期全部"
-
-msgid "Abort Running"
-msgstr "中止运行"
-
-msgid "Refresh Status"
-msgstr "刷新状态"
-
-msgid "View Log"
-msgstr "查看日志"
 
 msgid "Certificate Tasks"
 msgstr "证书任务状态"
@@ -177,15 +129,6 @@ msgstr "过期时间"
 msgid "Private Key"
 msgstr "私钥路径"
 
-msgid "Public Certificate"
-msgstr "证书路径"
-
-msgid "Nginx Binding"
-msgstr "Nginx 绑定"
-
-msgid "Bind Certificate to luci-nginx"
-msgstr "绑定证书到 luci-nginx"
-
 msgid "Close"
 msgstr "关闭"
 
@@ -194,9 +137,6 @@ msgstr "已过期"
 
 msgid "%d days left"
 msgstr "剩余 %d 天"
-
-msgid "Filter DNS API"
-msgstr "搜索 DNS API"
 
 msgid "Provider Credentials"
 msgstr "服务商凭据表单"
@@ -207,20 +147,11 @@ msgstr "显示"
 msgid "Hide"
 msgstr "隐藏"
 
-msgid "DNS APIs: %d"
-msgstr "DNS API：%d 个"
-
 msgid "%d providers available"
 msgstr "共 %d 个可用服务商"
 
 msgid "%d / %d matched"
 msgstr "匹配 %d / %d"
-
-msgid "Web: luci-nginx"
-msgstr "Web：luci-nginx"
-
-msgid "Web: uhttpd / other"
-msgstr "Web：uhttpd / 其他"
 
 msgid "Update acme.sh & DNS APIs"
 msgstr "在线更新 acme.sh 与 DNS API"
@@ -237,35 +168,17 @@ msgstr "EAB HMAC 密钥"
 msgid "Overview"
 msgstr "概览"
 
-msgid "Certificates"
-msgstr "证书配置"
-
 msgid "Runtime Status"
 msgstr "运行状态"
 
-msgid "Auto-Renewal Service"
-msgstr "自动续期服务"
-
 msgid "ACME Core"
 msgstr "ACME 内核"
-
-msgid "Web Server Environment"
-msgstr "Web 服务环境"
-
-msgid "Cron Active"
-msgstr "Cron 已激活"
 
 msgid "Cron Inactive"
 msgstr "Cron 未激活"
 
 msgid "Issue / Renew All"
 msgstr "立即申请 / 续期全部"
-
-msgid "Manage Certificates"
-msgstr "管理证书配置"
-
-msgid "Open Global Settings"
-msgstr "前往全局设置"
 
 msgid "ACME Account"
 msgstr "ACME 账户"
@@ -297,9 +210,6 @@ msgstr "运行中"
 msgid "Manual only"
 msgstr "仅手动"
 
-msgid "Cron not scheduled"
-msgstr "未启用定时任务"
-
 msgid "Every 12h"
 msgstr "每 12 小时"
 
@@ -318,12 +228,6 @@ msgstr "Web 服务"
 msgid "Reload Hooked"
 msgstr "已联动重载"
 
-msgid "Ports 80 / 443 listening"
-msgstr "80 / 443 端口监听中"
-
-msgid "No 80 / 443 conflict"
-msgstr "80 / 443 端口无占用"
-
 msgid "Account & Certs"
 msgstr "账户与证书"
 
@@ -341,9 +245,6 @@ msgstr "去配置 →"
 
 msgid "Runs at %s"
 msgstr "每天 %s 执行"
-
-msgid "Enable Auto-Renewal"
-msgstr "启用自动续期"
 
 msgid "Force Renew"
 msgstr "强制续期"
@@ -483,23 +384,11 @@ msgstr "运行 %s 失败：%s"
 msgid "Failed to start cert service: %s"
 msgstr "启动证书服务失败：%s"
 
-msgid "Automatic renewal service enabled and started."
-msgstr "自动续期服务已启用并启动。"
-
-msgid "1. Bind directly to the LuCI management interface (_lan):"
-msgstr "1. 直接绑定到 LuCI 管理界面（_lan）："
-
-msgid "2. Or reference in custom /etc/nginx/conf.d/*.conf reverse proxies:"
-msgstr "2. 或在自定义 /etc/nginx/conf.d/*.conf 反向代理配置中引用："
-
 msgid "luci-app-cert emits acme.renew on both initial issuance and renewal, so nginx reloads automatically."
 msgstr "luci-app-cert 在首次签发与后续续期时均会触发 acme.renew 事件，nginx 会自动重载配置。"
 
 msgid "Missing /usr/lib/cert/client/acme.sh. Click \"Update acme.sh & DNS APIs\" or reinstall luci-app-cert."
 msgstr "缺少 /usr/lib/cert/client/acme.sh。请在全局设置中点击“在线更新 acme.sh 与 DNS API”或重新安装插件。"
-
-msgid "Automatic renewal cron is inactive. Click \"Enable & Start Auto-Renewal\" above."
-msgstr "自动续期定时任务未激活。请点击上方“启用自动续期”按钮。"
 
 msgid "Global config error: %s"
 msgstr "全局配置错误：%s"
@@ -527,9 +416,6 @@ msgstr "暂无证书任务，请在上方添加证书配置。"
 
 msgid "Certificate Files"
 msgstr "证书文件路径"
-
-msgid "Nginx"
-msgstr "Nginx"
 
 msgid "No issued certificates in /etc/ssl/cert yet."
 msgstr "/etc/ssl/cert 目录下暂无已签发证书。"
@@ -569,9 +455,6 @@ msgstr "请将默认占位邮箱 email@example.org 替换为你自己的真实�
 
 msgid "Please enter a valid email address"
 msgstr "请输入有效的电子邮箱地址"
-
-msgid "Output verbose acme.sh diagnostics to system log (visible in Log View)."
-msgstr "将 acme.sh 详细调试过程输出到系统日志（可在“日志查看”中查看）。"
 
 msgid "Detected compatible DDNS domain configurations: %s"
 msgstr "检测到可兼容导入的 DDNS 域名配置：%s"
@@ -618,9 +501,6 @@ msgstr "清除"
 msgid "No matching providers"
 msgstr "未找到匹配的服务商"
 
-msgid "Enter values only (without KEY= prefix or quotes); auto-synced to KEY=\"VAL\" below."
-msgstr "此处仅填写参数值本身，无需输入变量名（KEY=）或引号，系统会自动同步为下方的 KEY=\"VAL\" 格式。"
-
 msgid "Enter value for %s (without KEY= or quotes)"
 msgstr "仅输入 %s 的值（不含变量名和引号）"
 
@@ -635,9 +515,6 @@ msgstr "不要包含 export 或 KEY= 前缀，请只填纯值。"
 
 msgid "Do not include \"%s=\" — enter only the raw value."
 msgstr "不要包含 \"%s=\" 前缀，请只填纯值。"
-
-msgid "Do not wrap the value in quotes — quotes are added automatically below."
-msgstr "不要在值两端加引号，系统同步到下方列表时会自动添加引号。"
 
 msgid "Credential value must be a single line."
 msgstr "凭据值必须为单行，不能包含换行符。"
@@ -680,12 +557,6 @@ msgstr "▾ 收起原始凭据列表"
 
 msgid "Failed to stop cert service: %s"
 msgstr "停止证书服务失败：%s"
-
-msgid "OpenWrt cert service stopped and disabled."
-msgstr "已停止 OpenWrt 证书服务并取消开机自启。"
-
-msgid "OpenWrt cert service enabled and started."
-msgstr "已启用并启动 OpenWrt 证书服务。"
 
 msgid "Stopping..."
 msgstr "正在停止..."
@@ -1031,3 +902,9 @@ msgstr "DNS验证"
 
 msgid "Port Conflict"
 msgstr "端口冲突"
+
+msgid "Headscale (/etc/headscale/tls.crt + .key)"
+msgstr "Headscale (/etc/headscale/tls.crt + .key)"
+
+msgid "ttyd (/etc/ttyd/cert.crt + .key)"
+msgstr "ttyd (/etc/ttyd/cert.crt + .key)"

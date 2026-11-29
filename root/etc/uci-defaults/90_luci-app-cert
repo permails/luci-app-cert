@@ -15,8 +15,7 @@ if [ -x /etc/init.d/rpcd ]; then
 fi
 
 if [ -x /etc/init.d/cert ]; then
-	/etc/init.d/cert enable
-	/etc/init.d/cert start
+	/etc/init.d/cert disable >/dev/null 2>&1 || true
 fi
 
 exit 0

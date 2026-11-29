@@ -495,6 +495,14 @@ get)
 		log err "Issuance failed for $main_domain (exit $status)"
 		write_status "$section" "failed" "Issuance failed for $main_domain (exit $status); check Certificate Log"
 		$NOTIFY issue-failed
+		has_cert=0
+		for _c in "$CERT_DIR"/*.fullchain.crt; do
+			[ -f "$_c" ] && { has_cert=1; break; }
+		done
+		if [ "$has_cert" -eq 0 ] && [ -x /etc/init.d/cert ]; then
+			log warn "No issued certificates exist after failure; stopping and disabling cert service."
+			(/etc/init.d/cert disable; /etc/init.d/cert stop) >/dev/null 2>&1 &
+		fi
 		exit 1
 		;;
 	esac
