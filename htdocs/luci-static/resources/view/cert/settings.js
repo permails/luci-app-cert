@@ -15,7 +15,7 @@ const callServiceAction = rpc.declare({
 	object: 'luci.cert',
 	method: 'service_action',
 	params: ['action', 'arg1', 'arg2'],
-	expect: { code: 1, stdout: '', stderr: '' }
+	expect: {}
 });
 
 return view.extend({
@@ -155,21 +155,33 @@ return view.extend({
 		o.inputstyle = 'action';
 		o.onclick = function (ev) {
 			let btn = ev.target;
+			let holder = btn.closest('.cbi-value-field') || btn.parentNode;
+			let note = holder.querySelector('.cert-inline-update-note');
+			if (!note) {
+				note = E('div', { 'class': 'cert-inline-update-note', 'style': 'margin-top:8px;padding:8px 12px;border-radius:6px;font-size:12.5px;line-height:1.5;border:1px solid var(--border-color-low);border-left:3px solid var(--primary-color-high);background:var(--background-color-medium);' });
+				holder.appendChild(note);
+			}
+			note.style.borderLeftColor = 'var(--primary-color-high)';
+			note.textContent = _('Updating acme.sh & DNS APIs...');
 			btn.disabled = true;
 			btn.textContent = _('Updating...');
 			return callServiceAction('update_client', '', '').then(res => {
 				btn.disabled = false;
 				btn.textContent = _('Update acme.sh & DNS APIs');
-				if (res.code !== 0) {
-					ui.addNotification(null, E('p', _('Update failed: %s').format(res.stderr || res.stdout || '')), 'error');
+				let rc = (res && typeof res.code === 'number') ? res.code : 1;
+				if (rc !== 0) {
+					note.style.borderLeftColor = 'var(--error-color-high)';
+					note.textContent = _('Update failed: %s').format((res && (res.stderr || res.stdout)) || '');
 				} else {
-					ui.addNotification(null, E('p', res.stdout || _('Updated acme.sh & DNS APIs.')), 'info');
-					window.location.reload();
+					note.style.borderLeftColor = 'var(--success-color-high)';
+					note.textContent = (res && res.stdout) || _('Updated acme.sh & DNS APIs.');
+					setTimeout(() => window.location.reload(), 900);
 				}
 			}).catch(err => {
 				btn.disabled = false;
 				btn.textContent = _('Update acme.sh & DNS APIs');
-				ui.addNotification(null, E('p', err.message || String(err)), 'error');
+				note.style.borderLeftColor = 'var(--error-color-high)';
+				note.textContent = err.message || String(err);
 			});
 		};
 

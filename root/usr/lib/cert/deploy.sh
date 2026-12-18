@@ -294,6 +294,304 @@ nginx_unbind() {
 	echo "Restored default SSL configuration for nginx server '$server'."
 }
 
+_upsert_deploy_rule() {
+	local cfg_id="$1"
+	local name="$2"
+	local domain="$3"
+	local fullchain_path="$4"
+	local key_path="$5"
+	local reload_cmd="$6"
+
+	uci -q batch >/dev/null <<-EOF
+		set cert.${cfg_id}=deploy
+		set cert.${cfg_id}.name='${name}'
+		set cert.${cfg_id}.domain='${domain}'
+		set cert.${cfg_id}.enabled='1'
+		set cert.${cfg_id}.method='copy'
+		set cert.${cfg_id}.fullchain_path='${fullchain_path}'
+		set cert.${cfg_id}.key_path='${key_path}'
+		set cert.${cfg_id}.reload_cmd='${reload_cmd}'
+		delete cert.${cfg_id}.cert_path
+		delete cert.${cfg_id}.combined_path
+		commit cert
+	EOF
+}
+
+_nginx_test_ok() {
+	if command -v nginx >/dev/null 2>&1; then
+		if [ -f /var/lib/nginx/uci.conf ]; then
+			nginx -t -c /var/lib/nginx/uci.conf >/dev/null 2>&1 && return 0
+		fi
+		nginx -t >/dev/null 2>&1 && return 0
+		return 1
+	fi
+	return 0
+}
+
+proxy_enable() {
+	local svc="${1:-}"
+	local domain="${2:-}"
+	local cmd_out
+
+	if ! validate_domain "$domain" || [ ! -f "$CERT_DIR/$domain.fullchain.crt" ] || [ ! -f "$CERT_DIR/$domain.key" ]; then
+		log_err_msg "proxy_enable: issued certificate for '$domain' not found in $CERT_DIR"
+		return 1
+	fi
+
+	case "$svc" in
+		ttyd)
+			uci -q get ttyd.@ttyd[0] >/dev/null 2>&1 || {
+				log_err_msg "proxy_enable: ttyd UCI section not found"
+				return 1
+			}
+			local cur_lan_cert
+			cur_lan_cert=$(uci -q get nginx._lan.ssl_certificate 2>/dev/null || true)
+			if uci -q get nginx._lan >/dev/null 2>&1 && [ "$cur_lan_cert" != "$CERT_DIR/$domain.fullchain.crt" ]; then
+				nginx_bind "_lan" "$domain" || return 1
+			fi
+			local port loc_file bak_loc=""
+			port=$(uci -q get ttyd.@ttyd[0].port 2>/dev/null || true)
+			port=${port:-7681}
+			loc_file="/etc/nginx/conf.d/ttyd.locations"
+			mkdir -p /etc/nginx/conf.d
+			if [ -f "$loc_file" ]; then
+				bak_loc="${loc_file}.certbak.$$"
+				cp -f "$loc_file" "$bak_loc" 2>/dev/null || bak_loc=""
+			fi
+			cat > "$loc_file" <<-EOF
+				location /ttyd/ {
+				    proxy_pass http://127.0.0.1:${port}/;
+				    proxy_http_version 1.1;
+				    proxy_set_header Upgrade \$http_upgrade;
+				    proxy_set_header Connection "upgrade";
+				    proxy_set_header Host \$host;
+				}
+			EOF
+			if ! _nginx_test_ok; then
+				if [ -n "$bak_loc" ] && [ -f "$bak_loc" ]; then
+					mv -f "$bak_loc" "$loc_file"
+				else
+					rm -f "$loc_file"
+				fi
+				log_err_msg "proxy_enable: nginx config test failed for ttyd.locations"
+				return 1
+			fi
+			[ -n "$bak_loc" ] && rm -f "$bak_loc" 2>/dev/null
+			uci -q batch >/dev/null <<-EOF
+				set ttyd.@ttyd[0].url_override='/ttyd/'
+				set ttyd.@ttyd[0].ssl='0'
+				set ttyd.@ttyd[0].interface='@loopback'
+				delete ttyd.@ttyd[0].ssl_cert
+				delete ttyd.@ttyd[0].ssl_key
+				commit ttyd
+			EOF
+			[ -x /etc/init.d/ttyd ] && /etc/init.d/ttyd restart >/dev/null 2>&1 || true
+			if [ -x /etc/init.d/nginx ]; then
+				if ! cmd_out=$(/etc/init.d/nginx reload 2>&1); then
+					log_err_msg "proxy_enable: failed reloading nginx for ttyd: $cmd_out"
+					return 1
+				fi
+			fi
+			log info "proxy_enable: enabled nginx reverse proxy for ttyd (/ttyd/ -> 127.0.0.1:${port})"
+			echo "Enabled Nginx reverse proxy for ttyd (/ttyd/ -> 127.0.0.1:${port})."
+			;;
+		openlist)
+			uci -q get openlist.config >/dev/null 2>&1 || {
+				log_err_msg "proxy_enable: openlist UCI section not found"
+				return 1
+			}
+			local http_port https_port conf_file bak_conf=""
+			http_port=$(uci -q get openlist.config.listen_http_port 2>/dev/null || true)
+			http_port=${http_port:-5244}
+			case "$http_port" in
+				*[!0-9]*|"") http_port=5244 ;;
+			esac
+			https_port=$((http_port + 1))
+			[ "$https_port" -gt 65535 ] && https_port=5245
+			_upsert_deploy_rule "deploy_openlist" "openlist" "$domain" "/etc/ssl/openlist.crt" "/etc/ssl/openlist.key" "/etc/init.d/nginx reload"
+			run_domain "$domain" "deploy_openlist" || return 1
+			conf_file="/etc/nginx/conf.d/cert-proxy-openlist.conf"
+			mkdir -p /etc/nginx/conf.d
+			if [ -f "$conf_file" ]; then
+				bak_conf="${conf_file}.certbak.$$"
+				cp -f "$conf_file" "$bak_conf" 2>/dev/null || bak_conf=""
+			fi
+			cat > "$conf_file" <<-EOF
+				server {
+				    listen ${https_port} ssl;
+				    listen [::]:${https_port} ssl;
+				    server_name _;
+
+				    ssl_certificate /etc/ssl/openlist.crt;
+				    ssl_certificate_key /etc/ssl/openlist.key;
+				    ssl_session_timeout 1d;
+				    ssl_protocols TLSv1.2 TLSv1.3;
+
+				    error_page 497 =301 https://\$host:\$server_port\$request_uri;
+				    client_max_body_size 0;
+
+				    location / {
+				        proxy_pass http://127.0.0.1:${http_port};
+				        proxy_http_version 1.1;
+				        proxy_set_header Upgrade \$http_upgrade;
+				        proxy_set_header Connection "upgrade";
+				        proxy_set_header Host \$host;
+				        proxy_set_header X-Real-IP \$remote_addr;
+				        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+				        proxy_set_header X-Forwarded-Proto https;
+				        proxy_buffering off;
+				        proxy_request_buffering off;
+				    }
+				}
+			EOF
+			if ! _nginx_test_ok; then
+				if [ -n "$bak_conf" ] && [ -f "$bak_conf" ]; then
+					mv -f "$bak_conf" "$conf_file"
+				else
+					rm -f "$conf_file"
+				fi
+				log_err_msg "proxy_enable: nginx config test failed for openlist"
+				return 1
+			fi
+			[ -n "$bak_conf" ] && rm -f "$bak_conf" 2>/dev/null
+			if [ -x /etc/init.d/nginx ]; then
+				if ! cmd_out=$(/etc/init.d/nginx reload 2>&1); then
+					log_err_msg "proxy_enable: failed reloading nginx for openlist: $cmd_out"
+					return 1
+				fi
+			fi
+			log info "proxy_enable: enabled nginx HTTPS proxy for openlist (${https_port} -> 127.0.0.1:${http_port})"
+			echo "Enabled Nginx HTTPS reverse proxy for openlist (${https_port} SSL -> 127.0.0.1:${http_port})."
+			;;
+		*)
+			log_err_msg "proxy_enable: unsupported service '$svc'"
+			return 1
+			;;
+	esac
+}
+
+uhttpd_bind() {
+	local section="${1:-main}"
+	local domain="${2:-}"
+	local cp kp lhttps safe_sec cfg_id
+
+	case "$section" in
+		""|*[!A-Za-z0-9_.-]*)
+			log_err_msg "uhttpd_bind: invalid uhttpd section '$section'"
+			return 1
+			;;
+	esac
+	if ! validate_domain "$domain" || [ ! -f "$CERT_DIR/$domain.fullchain.crt" ] || [ ! -f "$CERT_DIR/$domain.key" ]; then
+		log_err_msg "uhttpd_bind: issued certificate for '$domain' not found in $CERT_DIR"
+		return 1
+	fi
+	uci -q get "uhttpd.${section}" >/dev/null 2>&1 || {
+		log_err_msg "uhttpd_bind: uhttpd section '$section' not found"
+		return 1
+	}
+
+	cp=$(uci -q get "uhttpd.${section}.cert" 2>/dev/null || true)
+	kp=$(uci -q get "uhttpd.${section}.key" 2>/dev/null || true)
+	if [ -z "$cp" ] || [ -z "$kp" ]; then
+		if [ "$section" = "main" ]; then
+			cp=${cp:-/etc/uhttpd.crt}
+			kp=${kp:-/etc/uhttpd.key}
+		else
+			cp=${cp:-"/etc/ssl/uhttpd-${section}.crt"}
+			kp=${kp:-"/etc/ssl/uhttpd-${section}.key"}
+		fi
+		uci -q set "uhttpd.${section}.cert=${cp}"
+		uci -q set "uhttpd.${section}.key=${kp}"
+	fi
+	lhttps=$(uci -q get "uhttpd.${section}.listen_https" 2>/dev/null || true)
+	if [ -z "$lhttps" ] && [ "$section" = "main" ]; then
+		uci -q add_list "uhttpd.${section}.listen_https=0.0.0.0:443"
+		uci -q add_list "uhttpd.${section}.listen_https=[::]:443"
+	fi
+	uci -q commit uhttpd
+
+	safe_sec=$(printf '%s' "$section" | tr -c 'A-Za-z0-9_' '_')
+	cfg_id="deploy_uhttpd_${safe_sec}"
+	_upsert_deploy_rule "$cfg_id" "uhttpd (${section})" "$domain" "$cp" "$kp" "/etc/init.d/uhttpd restart"
+	run_domain "$domain" "$cfg_id"
+}
+
+service_tls_enable() {
+	local svc="${1:-}"
+	local domain="${2:-}"
+	local cp kp
+
+	if ! validate_domain "$domain" || [ ! -f "$CERT_DIR/$domain.fullchain.crt" ] || [ ! -f "$CERT_DIR/$domain.key" ]; then
+		log_err_msg "service_tls_enable: issued certificate for '$domain' not found in $CERT_DIR"
+		return 1
+	fi
+
+	case "$svc" in
+		ttyd)
+			uci -q get ttyd.@ttyd[0] >/dev/null 2>&1 || {
+				log_err_msg "service_tls_enable: ttyd UCI section not found"
+				return 1
+			}
+			cp=$(uci -q get ttyd.@ttyd[0].ssl_cert 2>/dev/null || true)
+			kp=$(uci -q get ttyd.@ttyd[0].ssl_key 2>/dev/null || true)
+			cp=${cp:-/etc/ssl/ttyd.crt}
+			kp=${kp:-/etc/ssl/ttyd.key}
+			uci -q batch >/dev/null <<-EOF
+				set ttyd.@ttyd[0].ssl='1'
+				set ttyd.@ttyd[0].ssl_cert='${cp}'
+				set ttyd.@ttyd[0].ssl_key='${kp}'
+				delete ttyd.@ttyd[0].url_override
+				commit ttyd
+			EOF
+			if [ "$(uci -q get ttyd.@ttyd[0].interface 2>/dev/null)" = "@loopback" ]; then
+				uci -q delete ttyd.@ttyd[0].interface
+				uci -q commit ttyd
+			fi
+			_upsert_deploy_rule "deploy_ttyd" "ttyd" "$domain" "$cp" "$kp" "/etc/init.d/ttyd restart"
+			run_domain "$domain" "deploy_ttyd"
+			;;
+		headscale)
+			uci -q get headscale.server >/dev/null 2>&1 || {
+				log_err_msg "service_tls_enable: headscale.server UCI section not found"
+				return 1
+			}
+			cp=$(uci -q get headscale.server.tls_cert_path 2>/dev/null || true)
+			kp=$(uci -q get headscale.server.tls_key_path 2>/dev/null || true)
+			cp=${cp:-/etc/ssl/headscale.crt}
+			kp=${kp:-/etc/ssl/headscale.key}
+			uci -q batch >/dev/null <<-EOF
+				set headscale.server.tls_cert_path='${cp}'
+				set headscale.server.tls_key_path='${kp}'
+				commit headscale
+			EOF
+			_upsert_deploy_rule "deploy_headscale" "headscale" "$domain" "$cp" "$kp" "/etc/init.d/headscale reload"
+			run_domain "$domain" "deploy_headscale"
+			;;
+		aria2)
+			uci -q get aria2.main >/dev/null 2>&1 || {
+				log_err_msg "service_tls_enable: aria2.main UCI section not found"
+				return 1
+			}
+			cp=$(uci -q get aria2.main.rpc_certificate 2>/dev/null || true)
+			kp=$(uci -q get aria2.main.rpc_private_key 2>/dev/null || true)
+			cp=${cp:-/etc/ssl/aria2.crt}
+			kp=${kp:-/etc/ssl/aria2.key}
+			uci -q batch >/dev/null <<-EOF
+				set aria2.main.rpc_secure='true'
+				set aria2.main.rpc_certificate='${cp}'
+				set aria2.main.rpc_private_key='${kp}'
+				commit aria2
+			EOF
+			_upsert_deploy_rule "deploy_aria2" "aria2 RPC TLS" "$domain" "$cp" "$kp" "/etc/init.d/aria2 restart"
+			run_domain "$domain" "deploy_aria2"
+			;;
+		*)
+			log_err_msg "service_tls_enable: unsupported service '$svc'"
+			return 1
+			;;
+	esac
+}
+
 case "${1:-}" in
 	run_domain)
 		run_domain "${2:-}" "${3:-}"
@@ -304,9 +602,18 @@ case "${1:-}" in
 	nginx_unbind)
 		nginx_unbind "${2:-}"
 		;;
+	proxy_enable)
+		proxy_enable "${2:-}" "${3:-}"
+		;;
+	uhttpd_bind)
+		uhttpd_bind "${2:-}" "${3:-}"
+		;;
+	service_tls_enable)
+		service_tls_enable "${2:-}" "${3:-}"
+		;;
 	*)
 		log_err_msg "deploy: unknown action '${1:-}'"
-		echo "Usage: $0 {run_domain [domain] [target]|nginx_bind <server> <domain>|nginx_unbind <server>}" >&2
+		echo "Usage: $0 {run_domain [domain] [target]|nginx_bind <server> <domain>|nginx_unbind <server>|proxy_enable <svc> <domain>|uhttpd_bind <section> <domain>|service_tls_enable <svc> <domain>}" >&2
 		exit 1
 		;;
 esac

@@ -24,13 +24,19 @@ const callServiceAction = rpc.declare({
 	object: 'luci.cert',
 	method: 'service_action',
 	params: ['action', 'arg1', 'arg2'],
-	expect: { code: 1, stdout: '', stderr: '' }
+	expect: {}
 });
+
+function _actionCode(res) {
+	return (res && typeof res.code === 'number') ? res.code : 1;
+}
 
 let _statusBox = null;
 let _certsBox = null;
 let _latestStatus = {};
 let _selectedTarget = null;
+let _actionFeedback = null;
+let _actionFeedbackTimer = null;
 
 return view.extend({
 	load() {
@@ -172,6 +178,12 @@ return view.extend({
 			:root[data-darkmode="true"] .cert-tag-info { color: var(--primary-color-high); }
 			.cert-note { margin-top: 10px; padding: 8px 12px; border-radius: 4px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); border-left: 3px solid var(--warn-color-high); background: var(--background-color-medium); color: var(--text-color-high); }
 			.cert-note-err { border-left-color: var(--error-color-high); }
+			.cert-action-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--primary-color-high) 28%, var(--border-color-low)); border-left: 4px solid var(--primary-color-high); background: color-mix(in srgb, var(--primary-color-high) 8%, var(--background-color-high)); color: var(--text-color-high); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
+			.cert-action-banner-ok { border-color: color-mix(in srgb, var(--success-color-high) 30%, var(--border-color-low)); border-left-color: var(--success-color-high); background: color-mix(in srgb, var(--success-color-high) 8%, var(--background-color-high)); }
+			.cert-action-banner-err { border-color: color-mix(in srgb, var(--error-color-high) 34%, var(--border-color-low)); border-left-color: var(--error-color-high); background: color-mix(in srgb, var(--error-color-high) 8%, var(--background-color-high)); }
+			.cert-action-banner-body { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.5; }
+			.cert-action-banner-close { border: none; background: transparent; color: var(--text-color-medium); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 4px; flex: 0 0 auto; }
+			.cert-action-banner-close:hover { background: var(--background-color-medium); color: var(--text-color-high); }
 			.cert-dns-meta { margin-bottom: 8px; font-size: 12px; opacity: 0.8; display: flex; flex-wrap: wrap; gap: 4px 12px; word-break: break-word; overflow-wrap: anywhere; }
 			.cert-dns-meta code { word-break: break-all; }
 			.cert-inline-line { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; }
@@ -573,13 +585,105 @@ function _refreshStatus(mapObj) {
 	});
 }
 
+function _saveAndApplyCert(mapObj) {
+	if (!mapObj)
+		return Promise.resolve();
+	return mapObj.save().then(() => uci.changes()).then(changes => {
+		if (!changes || !changes.cert || changes.cert.length === 0)
+			return null;
+		return uci.apply().then(() => uci.load('cert')).then(() => uci.changes()).then(rest => {
+			if (ui && ui.changes && typeof ui.changes.renderChangeIndicator === 'function')
+				ui.changes.renderChangeIndicator(rest || {});
+		});
+	});
+}
+
+function _localizeServiceOutput(action, raw) {
+	let text = String(raw || '').trim();
+	if (/Starting certificate issuance\/renewal in the background/i.test(text))
+		return _('Background issuance/renewal started; check Certificate Log for progress.');
+	if (/Forcing certificate issuance\/renewal in the background/i.test(text))
+		return _('Forced renewal started in the background; check Certificate Log for progress.');
+	if (/Aborting certificate issuance\(s\)\/renewal\(s\)/i.test(text))
+		return _('Abort signal sent; check Certificate Log for confirmation.');
+	if (/Service is disabled/i.test(text))
+		return _('Service is disabled; enable and start the cert service first.');
+	if (/Service is stopped/i.test(text))
+		return _('Service is stopped; enable or start the cert service first.');
+	if (text)
+		return text;
+	return _('Action "%s" executed.').format(action);
+}
+
+function _buildActionFeedbackNode() {
+	if (!_actionFeedback || !_actionFeedback.text)
+		return null;
+	let tone = _actionFeedback.tone || 'info';
+	let cls = 'cert-action-banner' +
+		(tone === 'ok' ? ' cert-action-banner-ok' : (tone === 'err' ? ' cert-action-banner-err' : ''));
+	let tagCls = tone === 'ok' ? 'cert-tag-ok' : (tone === 'err' ? 'cert-tag-err' : 'cert-tag-info');
+	let tagText = tone === 'ok' ? _('Success') : (tone === 'err' ? _('Failed') : _('Notice'));
+	return E('div', { 'class': cls, 'id': 'cert_action_feedback' }, [
+		E('div', { 'class': 'cert-action-banner-body' }, [
+			E('span', { 'class': 'cert-tag ' + tagCls }, tagText),
+			E('span', {}, _actionFeedback.text)
+		]),
+		E('button', {
+			'type': 'button',
+			'class': 'cert-action-banner-close',
+			'title': _('Dismiss'),
+			'click': function () {
+				_setActionFeedback(null, '');
+			}
+		}, '×')
+	]);
+}
+
+function _syncActionFeedbackNode() {
+	if (!_statusBox) return;
+	let statusInner = _statusBox.querySelector('#cert_status_inner') || _statusBox;
+	let existing = statusInner.querySelector('#cert_action_feedback');
+	if (existing && existing.parentNode)
+		existing.parentNode.removeChild(existing);
+	let node = _buildActionFeedbackNode();
+	if (!node) return;
+	let header = statusInner.querySelector('.cert-header-bar');
+	if (header && header.nextSibling)
+		statusInner.insertBefore(node, header.nextSibling);
+	else if (header)
+		statusInner.appendChild(node);
+	else
+		statusInner.insertBefore(node, statusInner.firstChild);
+}
+
+function _setActionFeedback(tone, text) {
+	if (_actionFeedbackTimer) {
+		clearTimeout(_actionFeedbackTimer);
+		_actionFeedbackTimer = null;
+	}
+	if (!tone || !text) {
+		_actionFeedback = null;
+		_syncActionFeedbackNode();
+		return;
+	}
+	_actionFeedback = { tone: tone, text: text };
+	_syncActionFeedbackNode();
+	if (tone !== 'err') {
+		_actionFeedbackTimer = setTimeout(() => {
+			_actionFeedback = null;
+			_actionFeedbackTimer = null;
+			_syncActionFeedbackNode();
+		}, 18000);
+	}
+}
+
 function _runInitAction(action, sectionId, mapObj, saveFirst, btnEl, busyLabel) {
 	let origText = btnEl ? btnEl.textContent : '';
 	if (btnEl) {
 		btnEl.disabled = true;
 		if (busyLabel) btnEl.textContent = busyLabel;
 	}
-	let prep = (saveFirst && mapObj) ? mapObj.save() : Promise.resolve();
+	let prep = (saveFirst && mapObj) ? _saveAndApplyCert(mapObj) : Promise.resolve();
 	return prep.then(() => {
 		return callServiceAction(action, sectionId || '', '');
 	}).then(res => {
@@ -587,10 +691,11 @@ function _runInitAction(action, sectionId, mapObj, saveFirst, btnEl, busyLabel) 
 			btnEl.disabled = false;
 			btnEl.textContent = origText;
 		}
-		if (res.code !== 0) {
-			ui.addNotification(null, E('p', _('Action "%s" failed (%d): %s').format(action, res.code, res.stderr || res.stdout || '')), 'error');
+		let rc = _actionCode(res);
+		if (rc !== 0) {
+			_setActionFeedback('err', _('Action "%s" failed (%d): %s').format(action, rc, _localizeServiceOutput(action, res && (res.stderr || res.stdout))));
 		} else {
-			ui.addNotification(null, E('p', res.stdout || _('Action "%s" executed.').format(action)), 'info');
+			_setActionFeedback(action === 'abort' ? 'info' : 'ok', _localizeServiceOutput(action, res && res.stdout));
 			if (action === 'update_client') {
 				window.location.reload();
 				return;
@@ -602,7 +707,7 @@ function _runInitAction(action, sectionId, mapObj, saveFirst, btnEl, busyLabel) 
 			btnEl.disabled = false;
 			btnEl.textContent = origText;
 		}
-		ui.addNotification(null, E('p', _('Failed to run %s: %s').format(action, err.message || err)), 'error');
+		_setActionFeedback('err', _('Failed to run %s: %s').format(action, err.message || err));
 	});
 }
 
@@ -616,7 +721,7 @@ function _setServiceState(enable, btnEl, mapObj) {
 	let second = enable ? 'start' : 'disable';
 	return callServiceAction(first, '', '')
 		.then(res1 => {
-			if (res1 && res1.code !== 0) return res1;
+			if (res1 && _actionCode(res1) !== 0) return res1;
 			return callServiceAction(second, '', '');
 		})
 		.then(res => {
@@ -624,10 +729,12 @@ function _setServiceState(enable, btnEl, mapObj) {
 				btnEl.disabled = false;
 				btnEl.textContent = origText;
 			}
-			if (res && res.code !== 0) {
-				ui.addNotification(null, E('p',
+			if (!res || _actionCode(res) !== 0) {
+				_setActionFeedback('err',
 					(enable ? _('Failed to start cert service: %s') : _('Failed to stop cert service: %s'))
-						.format(res.stderr || res.stdout || '')), 'error');
+						.format((res && (res.stderr || res.stdout)) || ''));
+			} else {
+				_setActionFeedback('ok', enable ? _('OpenWrt cert service enabled and started.') : _('OpenWrt cert service stopped and disabled.'));
 			}
 			return _refreshStatus(mapObj);
 		}).catch(err => {
@@ -635,7 +742,7 @@ function _setServiceState(enable, btnEl, mapObj) {
 				btnEl.disabled = false;
 				btnEl.textContent = origText;
 			}
-			ui.addNotification(null, E('p', err.message || String(err)), 'error');
+			_setActionFeedback('err', err.message || String(err));
 		});
 }
 
@@ -681,7 +788,7 @@ function _downloadCertFile(filePath, filename, btnEl) {
 		document.body.removeChild(a);
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}).catch(err => {
-		ui.addNotification(null, E('p', _('Failed to read %s: %s').format(filePath, err.message || err)), 'error');
+		_setActionFeedback('err', _('Failed to read %s: %s').format(filePath, err.message || err));
 	}).finally(() => {
 		if (btnEl) btnEl.disabled = false;
 	});
@@ -704,10 +811,11 @@ function _showDeployModal(domain, mapObj) {
 			if (busyText) btnEl.textContent = busyText;
 		}
 		return callServiceAction(args[0], args[1] || '', args[2] || '').then(res => {
-			if (res.code !== 0) {
-				setBanner(true, res.stderr || res.stdout || _('Command failed (%d)').format(res.code));
+			let rc = _actionCode(res);
+			if (rc !== 0) {
+				setBanner(true, (res && (res.stderr || res.stdout)) || _('Command failed (%d)').format(rc));
 			} else {
-				setBanner(false, res.stdout || _('Operation completed.'));
+				setBanner(false, (res && res.stdout) || _('Operation completed.'));
 			}
 			return _refreshStatus(mapObj);
 		}).catch(err => {
@@ -1320,6 +1428,9 @@ function _renderStatusPanel(container, status, mapObj) {
 		E('h3', {}, _('Runtime Status')),
 		toolbar
 	]));
+	let feedbackNode = _buildActionFeedbackNode();
+	if (feedbackNode)
+		container.appendChild(feedbackNode);
 	container.appendChild(summaryCards);
 	for (let n of notices) container.appendChild(n);
 }
@@ -1385,6 +1496,202 @@ function _localizeTaskMessage(msg) {
 	if ((m = /^Firewall rule setup failed for (.+)$/.exec(msg)))
 		return _('Firewall rule setup failed for %s').format(m[1]);
 	return msg;
+}
+
+function _renderDiscoveredStateBadge(item) {
+	if (item.cert_state === 'proxied') {
+		return E('div', { 'class': 'cert-inline-line', 'style': 'flex-wrap:wrap;' }, [
+			E('span', { 'class': 'cert-tag cert-tag-ok' }, _('Proxied via Nginx (_lan)')),
+			item.bound_domain ? E('span', { 'class': 'cert-tag cert-tag-info' }, item.bound_domain) : ''
+		]);
+	}
+	if (item.cert_state === 'acme') {
+		return E('div', { 'class': 'cert-inline-line', 'style': 'flex-wrap:wrap;' }, [
+			E('span', { 'class': 'cert-tag cert-tag-ok' }, item.bound_domain ? _('ACME: %s').format(item.bound_domain) : _('ACME Certificate')),
+			item.auto_sync ? E('span', { 'class': 'cert-tag cert-tag-info' }, _('Auto-Sync')) : ''
+		]);
+	}
+	if (item.cert_state === 'selfsigned') {
+		return E('span', { 'class': 'cert-tag cert-tag-warn' }, _('Self-Signed (Needs Replace)'));
+	}
+	if (item.cert_state === 'custom') {
+		return E('span', { 'class': 'cert-tag cert-tag-info' }, item.subject_cn ? _('Custom: %s').format(item.subject_cn) : _('Custom Certificate'));
+	}
+	if (item.cert_state === 'missing') {
+		return E('span', { 'class': 'cert-tag cert-tag-err' }, _('File Missing'));
+	}
+	return E('span', { 'class': 'cert-tag cert-tag-muted' }, _('TLS Not Enabled'));
+}
+
+function _upsertDeploySection(item, domain) {
+	let targets = uci.sections('cert', 'deploy');
+	let existing = null;
+	if (item.deploy_id)
+		existing = targets.find(t => t['.name'] === item.deploy_id);
+	if (!existing && item.cert_path) {
+		existing = targets.find(t =>
+			t.fullchain_path === item.cert_path ||
+			t.cert_path === item.cert_path ||
+			t.combined_path === item.cert_path);
+	}
+	let sid = existing ? existing['.name'] : uci.add('cert', 'deploy');
+	uci.set('cert', sid, 'domain', domain);
+	uci.set('cert', sid, 'name', item.name || sid);
+	uci.set('cert', sid, 'enabled', '1');
+	uci.set('cert', sid, 'method', (existing && existing.method) || 'copy');
+	if (item.combined_path) {
+		uci.set('cert', sid, 'combined_path', item.combined_path);
+		uci.unset('cert', sid, 'fullchain_path');
+		uci.unset('cert', sid, 'key_path');
+	} else {
+		if (item.cert_path) uci.set('cert', sid, 'fullchain_path', item.cert_path);
+		if (item.key_path) uci.set('cert', sid, 'key_path', item.key_path);
+		uci.unset('cert', sid, 'combined_path');
+	}
+	uci.unset('cert', sid, 'cert_path');
+	if (item.reload_cmd)
+		uci.set('cert', sid, 'reload_cmd', item.reload_cmd);
+	return sid;
+}
+
+function _deployDiscoveredTarget(item, domain, mapObj, btnEl, onDone) {
+	let origText = btnEl ? btnEl.textContent : '';
+	if (btnEl) {
+		btnEl.disabled = true;
+		btnEl.textContent = _('Deploying...');
+	}
+
+	let work;
+	if (item.deploy_mode === 'nginx_bind') {
+		work = callServiceAction('nginx_bind', item.nginx_server || '_lan', domain).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
+			return (res && res.stdout) || _('Bound %s to %s.').format(item.name, domain);
+		});
+	} else if (item.deploy_mode === 'nginx_proxy_enable') {
+		work = callServiceAction('proxy_enable', item.proxy_service || item.name, domain).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
+			return (res && res.stdout) || _('Enabled Nginx HTTPS reverse proxy for %s.').format(item.name);
+		});
+	} else if (item.deploy_mode === 'uhttpd_bind') {
+		work = callServiceAction('uhttpd_bind', item.uhttpd_section || 'main', domain).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
+			return _('Configured %s HTTPS and bound %s with auto-sync.').format(item.name, domain);
+		});
+	} else if (item.deploy_mode === 'service_tls_enable') {
+		work = callServiceAction('service_tls_enable', item.service_name || item.name, domain).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
+			return _('Enabled native TLS for %s and deployed %s with auto-sync.').format(item.name, domain);
+		});
+	} else {
+		let sid = _upsertDeploySection(item, domain);
+		work = uci.save().then(() => uci.apply()).then(() => uci.load('cert')).then(() => uci.changes()).then(rest => {
+			if (ui && ui.changes && typeof ui.changes.renderChangeIndicator === 'function')
+				ui.changes.renderChangeIndicator(rest || {});
+			return callServiceAction('deploy', domain, sid);
+		}).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
+			return _('Deployed %s to %s and enabled auto-sync.').format(domain, item.name);
+		});
+	}
+
+	return work.then(msg => {
+		if (btnEl) {
+			btnEl.disabled = false;
+			btnEl.textContent = origText;
+		}
+		if (typeof onDone === 'function')
+			onDone(false, msg);
+		else
+			_setActionFeedback('ok', msg);
+		return _refreshStatus(mapObj);
+	}).catch(err => {
+		if (btnEl) {
+			btnEl.disabled = false;
+			btnEl.textContent = origText;
+		}
+		let emsg = err.message || String(err);
+		if (typeof onDone === 'function')
+			onDone(true, emsg);
+		else
+			_setActionFeedback('err', emsg);
+	});
+}
+
+function _deployAllPendingTargets(pendingItems, domain, mapObj, btnEl) {
+	if (!pendingItems || pendingItems.length === 0)
+		return Promise.resolve();
+	let origText = btnEl ? btnEl.textContent : '';
+	if (btnEl) {
+		btnEl.disabled = true;
+		btnEl.textContent = _('Deploying...');
+	}
+
+	let nginxItems = pendingItems.filter(it => it.deploy_mode === 'nginx_bind');
+	let proxyItems = pendingItems.filter(it => it.deploy_mode === 'nginx_proxy_enable');
+	let uhttpdItems = pendingItems.filter(it => it.deploy_mode === 'uhttpd_bind');
+	let svcTlsItems = pendingItems.filter(it => it.deploy_mode === 'service_tls_enable');
+	let deployItems = pendingItems.filter(it => it.deploy_mode === 'deploy');
+
+	let step = Promise.resolve();
+	for (let ni of nginxItems) {
+		step = step.then(() => callServiceAction('nginx_bind', ni.nginx_server || '_lan', domain)).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Failed binding %s').format(ni.name));
+		});
+	}
+	for (let pi of proxyItems) {
+		step = step.then(() => callServiceAction('proxy_enable', pi.proxy_service || pi.name, domain)).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Failed enabling reverse proxy for %s').format(pi.name));
+		});
+	}
+	for (let uiItem of uhttpdItems) {
+		step = step.then(() => callServiceAction('uhttpd_bind', uiItem.uhttpd_section || 'main', domain)).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Failed binding %s').format(uiItem.name));
+		});
+	}
+	for (let si of svcTlsItems) {
+		step = step.then(() => callServiceAction('service_tls_enable', si.service_name || si.name, domain)).then(res => {
+			if (!res || _actionCode(res) !== 0)
+				throw new Error((res && (res.stderr || res.stdout)) || _('Failed enabling TLS for %s').format(si.name));
+		});
+	}
+
+	if (deployItems.length > 0) {
+		step = step.then(() => {
+			for (let di of deployItems)
+				_upsertDeploySection(di, domain);
+			return uci.save().then(() => uci.apply()).then(() => uci.load('cert')).then(() => uci.changes()).then(rest => {
+				if (ui && ui.changes && typeof ui.changes.renderChangeIndicator === 'function')
+					ui.changes.renderChangeIndicator(rest || {});
+				return callServiceAction('deploy', domain, '');
+			}).then(res => {
+				if (!res || _actionCode(res) !== 0)
+					throw new Error((res && (res.stderr || res.stdout)) || _('Batch deploy failed'));
+			});
+		});
+	}
+
+	return step.then(() => {
+		if (btnEl) {
+			btnEl.disabled = false;
+			btnEl.textContent = origText;
+		}
+		_setActionFeedback('ok', _('Deployed %s to %d component(s) with auto-sync enabled.').format(domain, pendingItems.length));
+		return _refreshStatus(mapObj);
+	}).catch(err => {
+		if (btnEl) {
+			btnEl.disabled = false;
+			btnEl.textContent = origText;
+		}
+		_setActionFeedback('err', err.message || String(err));
+	});
 }
 
 function _renderCertsPanel(container, status, mapObj) {
@@ -1513,6 +1820,93 @@ function _renderCertsPanel(container, status, mapObj) {
 	cbi_update_table(certTable, certRows, E('em', _('No issued certificates in /etc/ssl/cert yet.')));
 	_applyTableCellTitles(certTable);
 
+	let discovered = Array.isArray(status.discovered_targets) ? status.discovered_targets : [];
+	let selectedDeployDomain = certs.length > 0 ? certs[0].domain : '';
+	let pendingItems = discovered.filter(it =>
+		it.can_deploy &&
+		(!selectedDeployDomain || it.cert_state !== 'acme' || !it.auto_sync || it.bound_domain !== selectedDeployDomain));
+
+	let discoveredTable = E('table', { 'class': 'table cbi-section-table', 'id': 'cert_discovered_table' }, [
+		E('tr', { 'class': 'tr table-titles' }, [
+			E('th', { 'class': 'th' }, _('Component')),
+			E('th', { 'class': 'th' }, _('Ports / Mode')),
+			E('th', { 'class': 'th' }, _('Certificate Path')),
+			E('th', { 'class': 'th' }, _('Current Status')),
+			E('th', { 'class': 'th cbi-section-actions' }, _('Actions'))
+		])
+	]);
+
+	let discoveredRows = discovered.map(item => {
+		let compNode = E('div', {}, [
+			E('div', { 'style': 'font-weight:600;' }, item.name || item.id),
+			E('div', { 'style': 'font-size:11.5px;color:var(--text-color-medium);margin-top:2px;' }, item.source || '')
+		]);
+
+		let portText = (Array.isArray(item.ports) && item.ports.length > 0)
+			? item.ports.map(p => (/^\d+$/.test(p) ? (p + ' SSL') : p)).join(', ')
+			: (item.deploy_mode === 'proxied' ? _('Nginx Reverse Proxy') : '—');
+
+		let pathNode = item.cert_path
+			? E('div', { 'class': 'cert-files-line' }, [
+				E('div', {}, E('code', {}, item.cert_path)),
+				item.resolved_path ? E('div', { 'style': 'font-size:11px;color:var(--text-color-medium);margin-top:2px;' }, '→ ' + item.resolved_path) : ''
+			])
+			: E('span', { 'style': 'opacity:0.6;' }, '—');
+
+		let stNode = _renderDiscoveredStateBadge(item);
+
+		let actionNode;
+		if (!item.can_deploy) {
+			actionNode = E('span', { 'style': 'font-size:12px;color:var(--text-color-medium);white-space:nowrap;' },
+				item.deploy_mode === 'proxied' ? _('Follows _lan') : _('Not Configured'));
+		} else if (certs.length === 0) {
+			actionNode = E('span', { 'style': 'font-size:12px;color:var(--text-color-medium);white-space:nowrap;' }, _('Issue cert first'));
+		} else {
+			let targetDomain = selectedDeployDomain || certs[0].domain;
+			let alreadySynced = (item.cert_state === 'acme' && item.auto_sync && item.bound_domain === targetDomain);
+			let btnLabel = alreadySynced
+				? _('Re-Deploy')
+				: (item.deploy_mode === 'nginx_proxy_enable'
+					? _('Enable Reverse Proxy')
+					: ((item.deploy_mode === 'uhttpd_bind' || item.deploy_mode === 'service_tls_enable')
+						? _('Enable TLS & Sync')
+						: _('Bind & Auto-Sync')));
+			actionNode = E('button', {
+				'type': 'button',
+				'class': alreadySynced ? 'cbi-button cbi-button-neutral' : 'cbi-button cbi-button-action',
+				'click': function () { _deployDiscoveredTarget(item, targetDomain, mapObj, this); }
+			}, btnLabel);
+		}
+
+		return [compNode, portText, pathNode, stNode, actionNode];
+	});
+
+	cbi_update_table(discoveredTable, discoveredRows, E('em', _('No TLS services or certificate paths detected on this device.')));
+	_applyTableCellTitles(discoveredTable);
+
+	let batchDeployBar = '';
+	if (certs.length > 0 && pendingItems.length > 0) {
+		let domainSel = (certs.length > 1) ? E('select', {
+			'class': 'cbi-input-select',
+			'style': 'width:auto;min-width:140px;height:28px;font-size:12px;',
+			'change': function () { selectedDeployDomain = this.value; }
+		}, certs.map(c => E('option', { 'value': c.domain }, c.domain))) : '';
+		batchDeployBar = E('div', { 'style': 'display:inline-flex;align-items:center;gap:8px;margin-left:auto;' }, [
+			domainSel,
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-positive important',
+				'click': function () {
+					let dom = domainSel ? domainSel.value : selectedDeployDomain;
+					let todo = discovered.filter(it =>
+						it.can_deploy &&
+						(it.cert_state !== 'acme' || !it.auto_sync || it.bound_domain !== dom));
+					_deployAllPendingTargets(todo, dom, mapObj, this);
+				}
+			}, _('Deploy All Pending (%d)').format(pendingItems.length))
+		]);
+	}
+
 	while (container.firstChild) {
 		container.removeChild(container.firstChild);
 	}
@@ -1529,6 +1923,16 @@ function _renderCertsPanel(container, status, mapObj) {
 			E('span', { 'class': 'cert-count-pill' }, String(certs.length))
 		]),
 		E('div', { 'class': 'cert-panel-body' }, [ certTable ])
+	]));
+	container.appendChild(E('div', { 'class': 'cbi-section cbi-tblsection cert-panel' }, [
+		E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;' }, [
+			E('div', { 'class': 'cert-panel-head', 'style': 'margin-bottom:0 !important;' }, [
+				E('h3', {}, _('Discovered TLS Components')),
+				E('span', { 'class': 'cert-count-pill' }, String(discovered.length))
+			]),
+			batchDeployBar
+		]),
+		E('div', { 'class': 'cert-panel-body' }, [ discoveredTable ])
 	]));
 }
 

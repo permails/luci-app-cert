@@ -202,7 +202,7 @@ msgid "Raw credentials list"
 msgstr "原始凭据列表"
 
 msgid "Auto-Renewal"
-msgstr "自动续期"
+msgstr "自动巡检"
 
 msgid "Active"
 msgstr "运行中"
@@ -244,7 +244,7 @@ msgid "Configure →"
 msgstr "去配置 →"
 
 msgid "Runs at %s"
-msgstr "每天 %s 执行"
+msgstr "每天 %s 巡检（临期才续签）"
 
 msgid "Force Renew"
 msgstr "强制续期"
@@ -908,3 +908,135 @@ msgstr "Headscale (/etc/headscale/tls.crt + .key)"
 
 msgid "ttyd (/etc/ttyd/cert.crt + .key)"
 msgstr "ttyd (/etc/ttyd/cert.crt + .key)"
+
+msgid "Background issuance/renewal started; check Certificate Log for progress."
+msgstr "后台签发/续期任务已启动，可在“日志查看”中追踪进度。"
+
+msgid "Forced renewal started in the background; check Certificate Log for progress."
+msgstr "后台强制续期任务已启动，可在“日志查看”中追踪进度。"
+
+msgid "Abort signal sent; check Certificate Log for confirmation."
+msgstr "已发送中止信号，请前往“日志查看”确认结果。"
+
+msgid "Service is disabled; enable and start the cert service first."
+msgstr "服务未启用，请先启用并启动证书管理服务。"
+
+msgid "Service is stopped; enable or start the cert service first."
+msgstr "服务已停止，请先启用并启动证书管理服务。"
+
+msgid "Notice"
+msgstr "提示"
+
+msgid "Dismiss"
+msgstr "关闭"
+
+msgid "Updating acme.sh & DNS APIs..."
+msgstr "正在更新 acme.sh 与 DNS API 脚本..."
+
+msgid "Discovered TLS Components"
+msgstr "自动发现的 TLS 组件"
+
+msgid "Component"
+msgstr "组件"
+
+msgid "Ports / Mode"
+msgstr "端口 / 模式"
+
+msgid "Certificate Path"
+msgstr "证书路径"
+
+msgid "Current Status"
+msgstr "当前证书状态"
+
+msgid "Proxied via Nginx (_lan)"
+msgstr "通过 Nginx (_lan) 反代共用"
+
+msgid "ACME: %s"
+msgstr "已绑定：%s"
+
+msgid "ACME Certificate"
+msgstr "ACME 证书"
+
+msgid "Auto-Sync"
+msgstr "自动续期同步"
+
+msgid "Self-Signed (Needs Replace)"
+msgstr "自签证书（待替换）"
+
+msgid "Custom: %s"
+msgstr "自定义：%s"
+
+msgid "Custom Certificate"
+msgstr "自定义证书"
+
+msgid "File Missing"
+msgstr "证书文件缺失"
+
+msgid "TLS Not Enabled"
+msgstr "未启用独立 TLS"
+
+msgid "Nginx Reverse Proxy"
+msgstr "Nginx 反向代理"
+
+msgid "Follows _lan"
+msgstr "跟随 _lan 证书"
+
+msgid "Not Configured"
+msgstr "未配置路径"
+
+msgid "Issue cert first"
+msgstr "请先签发证书"
+
+msgid "Deploying..."
+msgstr "部署中..."
+
+msgid "Deploy failed"
+msgstr "部署失败"
+
+msgid "Bound %s to %s."
+msgstr "已将 %s 绑定到 %s。"
+
+msgid "Deployed %s to %s and enabled auto-sync."
+msgstr "已将 %s 部署到 %s，并开启续期自动同步。"
+
+msgid "Failed binding %s"
+msgstr "绑定 %s 失败"
+
+msgid "Batch deploy failed"
+msgstr "批量部署失败"
+
+msgid "Deployed %s to %d component(s) with auto-sync enabled."
+msgstr "已将 %s 批量部署到 %d 个组件，并开启续期自动同步。"
+
+msgid "Re-Deploy"
+msgstr "重新部署"
+
+msgid "Bind & Auto-Sync"
+msgstr "一键部署并托管"
+
+msgid "Deploy All Pending (%d)"
+msgstr "一键部署全部待替换组件 (%d)"
+
+msgid "No TLS services or certificate paths detected on this device."
+msgstr "当前未探测到需要证书的 TLS 服务。"
+
+msgid "Enabled Nginx HTTPS reverse proxy for %s."
+msgstr "已为 %s 一键启用 Nginx HTTPS 反向代理。"
+
+msgid "Configured %s HTTPS and bound %s with auto-sync."
+msgstr "已为 %s 配置 HTTPS 并绑定 %s 证书自动同步。"
+
+msgid "Enabled native TLS for %s and deployed %s with auto-sync."
+msgstr "已为 %s 启用原生 TLS 并部署 %s 证书自动同步。"
+
+msgid "Failed enabling reverse proxy for %s"
+msgstr "为 %s 启用反向代理失败"
+
+msgid "Failed enabling TLS for %s"
+msgstr "为 %s 启用原生 TLS 失败"
+
+msgid "Enable Reverse Proxy"
+msgstr "一键开启反代"
+
+msgid "Enable TLS & Sync"
+msgstr "一键启用 HTTPS"

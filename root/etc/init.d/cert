@@ -17,6 +17,9 @@ extra_command "renew" "Run certificate issuances/renewals"
 extra_command "force_renew" "Force immediate certificate issuances/renewals"
 extra_command "deploy" "Deploy issued certificates to configured targets"
 extra_command "nginx_bind" "Bind or restore SSL certificate on luci-nginx server"
+extra_command "proxy_enable" "Enable Nginx HTTPS reverse proxy for a supported service"
+extra_command "uhttpd_bind" "Bind SSL certificate on uhttpd server"
+extra_command "service_tls_enable" "Enable native TLS and deploy certificate for a service"
 extra_command "update_client" "Update built-in acme.sh and DNS API scripts"
 
 ensure_cron() {
@@ -320,6 +323,18 @@ nginx_bind() {
 	else
 		/usr/lib/cert/deploy.sh nginx_bind "$server" "$target"
 	fi
+}
+
+proxy_enable() {
+	/usr/lib/cert/deploy.sh proxy_enable "${1:-}" "${2:-}"
+}
+
+uhttpd_bind() {
+	/usr/lib/cert/deploy.sh uhttpd_bind "${1:-main}" "${2:-}"
+}
+
+service_tls_enable() {
+	/usr/lib/cert/deploy.sh service_tls_enable "${1:-}" "${2:-}"
 }
 
 update_client() {
