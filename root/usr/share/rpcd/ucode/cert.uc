@@ -335,6 +335,7 @@ function readDeployTargets() {
 					domain: s.domain || '',
 					enabled: s.enabled != '0',
 					method: s.method || 'copy',
+					nginx_server: s.nginx_server || '',
 					fullchain_path: s.fullchain_path || '',
 					cert_path: s.cert_path || '',
 					combined_path: s.combined_path || '',
@@ -486,6 +487,14 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 			try { ctx.unload(); } catch (e2) {}
 		}
 
+		let matchedDeploy = null;
+		for (let dt in deployTargets) {
+			if (dt.method == 'nginx_bind' && (dt.nginx_server || '_lan') == s.name) {
+				matchedDeploy = dt;
+				break;
+			}
+		}
+
 		let item = {
 			id: `nginx_uci:${s.name}`,
 			kind: 'nginx_uci',
@@ -498,16 +507,16 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 			can_deploy: true,
 			deploy_mode: 'nginx_bind',
 			nginx_server: s.name,
-			auto_sync: !!(bindInfo.bound_domain),
+			auto_sync: (bindInfo.cert_state == 'acme') && (!matchedDeploy || matchedDeploy.enabled),
 			resolved_path: bindInfo.resolved_path,
 			cert_state: bindInfo.cert_state,
 			bound_domain: bindInfo.bound_domain,
 			subject_cn: bindInfo.subject_cn,
 			issuer: bindInfo.issuer,
 			not_after: bindInfo.not_after,
-			deploy_id: '',
-			deploy_domain: bindInfo.bound_domain,
-			deploy_enabled: true
+			deploy_id: matchedDeploy ? matchedDeploy.id : '',
+			deploy_domain: matchedDeploy ? matchedDeploy.domain : bindInfo.bound_domain,
+			deploy_enabled: matchedDeploy ? matchedDeploy.enabled : true
 		};
 		if (s.name == '_lan')
 			lanTarget = item;
@@ -716,6 +725,7 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 						auto_sync: lanTarget ? lanTarget.auto_sync : false,
 						resolved_path: '',
 						cert_state: lanTarget ? 'proxied' : 'inactive',
+						proxied_state: lanTarget ? lanTarget.cert_state : 'inactive',
 						bound_domain: lanTarget ? lanTarget.bound_domain : '',
 						subject_cn: lanTarget ? lanTarget.subject_cn : '',
 						issuer: lanTarget ? lanTarget.issuer : '',
@@ -1043,6 +1053,7 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 				let sec = all[secName];
 				if (type(sec) != 'object')
 					continue;
+				let secDisabled = (sec.disabled == '1' || sec.disabled == 'true' || sec.enabled == '0' || sec.enable == '0' || sec.enabled == 'false');
 				let foundCert = '';
 				let foundKey = '';
 				for (let k in sec) {
@@ -1057,6 +1068,8 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 						foundKey = v;
 				}
 				if (foundCert && foundKey && !seenPaths[foundCert]) {
+					if (secDisabled && !hasProcComm(pkg) && !access(foundCert, 'r'))
+						continue;
 					seenPaths[foundCert] = true;
 					let bindInfo = inspectCertBinding(foundCert, issuedCerts, deployTargets);
 					let initPath = `/etc/init.d/${pkg}`;
@@ -1161,6 +1174,7 @@ function discoverTlsComponents(issuedCerts, nginxServers, deployTargets) {
 			auto_sync: lanTarget ? lanTarget.auto_sync : false,
 			resolved_path: '',
 			cert_state: lanTarget ? 'proxied' : 'inactive',
+			proxied_state: lanTarget ? lanTarget.cert_state : 'inactive',
 			bound_domain: lanTarget ? lanTarget.bound_domain : '',
 			subject_cn: lanTarget ? lanTarget.subject_cn : '',
 			issuer: lanTarget ? lanTarget.issuer : '',

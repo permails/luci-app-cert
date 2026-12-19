@@ -122,6 +122,7 @@ _deploy_one_target() {
 	fi
 
 	config_get method "$cfg" method "copy"
+	config_get nginx_server "$cfg" nginx_server ""
 	config_get cert_path "$cfg" cert_path ""
 	config_get fullchain_path "$cfg" fullchain_path ""
 	config_get key_path "$cfg" key_path ""
@@ -135,6 +136,23 @@ _deploy_one_target() {
 		log err "deploy[$name]: issued certificate files for '$domain' not found in $CERT_DIR"
 		write_deploy_status "$cfg" "failed" "Missing source certificate files for $domain"
 		FAIL_COUNT=$((FAIL_COUNT + 1))
+		return 0
+	fi
+
+	if [ "$method" = "nginx_bind" ]; then
+		if [ -z "$nginx_server" ]; then
+			log err "deploy[$name]: missing nginx_server for nginx_bind"
+			write_deploy_status "$cfg" "failed" "Missing nginx_server"
+			FAIL_COUNT=$((FAIL_COUNT + 1))
+			return 0
+		fi
+		if ! _apply_nginx_bind "$nginx_server" "$domain" >/dev/null 2>&1; then
+			write_deploy_status "$cfg" "failed" "Failed binding nginx '$nginx_server' to $domain"
+			FAIL_COUNT=$((FAIL_COUNT + 1))
+			return 0
+		fi
+		write_deploy_status "$cfg" "success" "Bound nginx '$nginx_server' to $domain"
+		OK_COUNT=$((OK_COUNT + 1))
 		return 0
 	fi
 
@@ -220,7 +238,42 @@ run_domain() {
 	return 0
 }
 
-nginx_bind() {
+_nginx_deploy_id() {
+	local safe_srv
+	safe_srv=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_' '_')
+	printf 'deploy_nginx_%s\n' "$safe_srv"
+}
+
+_upsert_nginx_deploy_rule() {
+	local server="$1"
+	local domain="$2"
+	local cfg_id
+	cfg_id=$(_nginx_deploy_id "$server")
+	uci -q batch >/dev/null <<-EOF
+		set cert.${cfg_id}=deploy
+		set cert.${cfg_id}.name='luci-nginx (${server})'
+		set cert.${cfg_id}.domain='${domain}'
+		set cert.${cfg_id}.enabled='1'
+		set cert.${cfg_id}.method='nginx_bind'
+		set cert.${cfg_id}.nginx_server='${server}'
+		set cert.${cfg_id}.reload_cmd='/etc/init.d/nginx reload'
+		delete cert.${cfg_id}.cert_path
+		delete cert.${cfg_id}.fullchain_path
+		delete cert.${cfg_id}.key_path
+		delete cert.${cfg_id}.combined_path
+		commit cert
+	EOF
+}
+
+_remove_nginx_deploy_rule() {
+	local cfg_id
+	cfg_id=$(_nginx_deploy_id "$1")
+	uci -q delete "cert.${cfg_id}" >/dev/null 2>&1 || true
+	uci -q commit cert >/dev/null 2>&1 || true
+	rm -f "$RUN_DIR/deploy.$cfg_id" 2>/dev/null || true
+}
+
+_apply_nginx_bind() {
 	local server="${1:-}"
 	local domain="${2:-}"
 	local cmd_out
@@ -255,10 +308,10 @@ nginx_bind() {
 		fi
 	fi
 	log info "nginx: bound '$server' to $domain"
-	echo "Bound luci-nginx server '$server' to $domain."
+	return 0
 }
 
-nginx_unbind() {
+_apply_nginx_unbind() {
 	local server="${1:-}"
 	local cmd_out
 
@@ -291,6 +344,22 @@ nginx_unbind() {
 		fi
 	fi
 	log info "nginx: restored default SSL for '$server'"
+	return 0
+}
+
+nginx_bind() {
+	local server="${1:-}"
+	local domain="${2:-}"
+	_apply_nginx_bind "$server" "$domain" || return 1
+	_upsert_nginx_deploy_rule "$server" "$domain"
+	write_deploy_status "$(_nginx_deploy_id "$server")" "success" "Bound nginx '$server' to $domain"
+	echo "Bound luci-nginx server '$server' to $domain."
+}
+
+nginx_unbind() {
+	local server="${1:-}"
+	_apply_nginx_unbind "$server" || return 1
+	_remove_nginx_deploy_rule "$server"
 	echo "Restored default SSL configuration for nginx server '$server'."
 }
 

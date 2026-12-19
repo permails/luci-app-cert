@@ -951,6 +951,15 @@ msgstr "当前证书状态"
 msgid "Proxied via Nginx (_lan)"
 msgstr "通过 Nginx (_lan) 反代共用"
 
+msgid "Proxied via _lan (Self-Signed)"
+msgstr "随 Nginx (_lan) 自签证书"
+
+msgid "Proxied via _lan (Custom)"
+msgstr "随 Nginx (_lan) 自定义证书"
+
+msgid "Proxied via _lan (Missing)"
+msgstr "随 Nginx (_lan) 证书缺失"
+
 msgid "ACME: %s"
 msgstr "已绑定：%s"
 

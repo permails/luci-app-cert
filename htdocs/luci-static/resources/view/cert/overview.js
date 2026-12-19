@@ -1832,11 +1832,29 @@ function _localizeTaskMessage(msg) {
 	return msg;
 }
 
-function _renderDiscoveredStateBadge(item) {
+function _renderDiscoveredStateBadge(item, allDiscovered) {
 	if (item.cert_state === 'proxied') {
+		let lanItem = Array.isArray(allDiscovered)
+			? allDiscovered.find(it => it.kind === 'nginx_uci' && it.nginx_server === (item.nginx_server || '_lan'))
+			: null;
+		let pState = item.proxied_state || (lanItem ? lanItem.cert_state : '') || (item.bound_domain ? 'acme' : 'inactive');
+		let tagCls = 'cert-tag-muted';
+		let label = _('Proxied via Nginx (_lan)');
+		if (pState === 'acme') {
+			tagCls = 'cert-tag-ok';
+		} else if (pState === 'selfsigned') {
+			tagCls = 'cert-tag-warn';
+			label = _('Proxied via _lan (Self-Signed)');
+		} else if (pState === 'custom') {
+			tagCls = 'cert-tag-info';
+			label = _('Proxied via _lan (Custom)');
+		} else if (pState === 'missing') {
+			tagCls = 'cert-tag-err';
+			label = _('Proxied via _lan (Missing)');
+		}
 		return E('div', { 'class': 'cert-inline-line', 'style': 'flex-wrap:wrap;' }, [
-			E('span', { 'class': 'cert-tag cert-tag-ok' }, _('Proxied via Nginx (_lan)')),
-			item.bound_domain ? E('span', { 'class': 'cert-tag cert-tag-info' }, item.bound_domain) : ''
+			E('span', { 'class': 'cert-tag ' + tagCls }, label),
+			(pState === 'acme' && item.bound_domain) ? E('span', { 'class': 'cert-tag cert-tag-info' }, item.bound_domain) : ''
 		]);
 	}
 	if (item.cert_state === 'acme') {
@@ -1900,7 +1918,9 @@ function _deployDiscoveredTarget(item, domain, mapObj, btnEl, onDone) {
 		work = callServiceAction('nginx_bind', item.nginx_server || '_lan', domain).then(res => {
 			if (!res || _actionCode(res) !== 0)
 				throw new Error((res && (res.stderr || res.stdout)) || _('Deploy failed'));
-			return (res && res.stdout) || _('Bound %s to %s.').format(item.name, domain);
+			let msg = (res && res.stdout) || _('Bound %s to %s.').format(item.name, domain);
+			uci.unload('cert');
+			return uci.load('cert').then(() => msg);
 		});
 	} else if (item.deploy_mode === 'nginx_proxy_enable') {
 		work = callServiceAction('proxy_enable', item.proxy_service || item.name, domain).then(res => {
@@ -2013,6 +2033,9 @@ function _deployAllPendingTargets(pendingItems, domain, mapObj, btnEl) {
 	}
 
 	return step.then(() => {
+		uci.unload('cert');
+		return uci.load('cert');
+	}).then(() => {
 		if (btnEl) {
 			btnEl.disabled = false;
 			btnEl.textContent = origText;
@@ -2133,7 +2156,7 @@ function _renderCertsPanel(container, status, mapObj) {
 		]);
 
 		let boundSrvs = nginxServers.filter(s => s.bound_domain === cert.domain);
-		let domainTargets = allDeployTargets.filter(t => t.domain === cert.domain);
+		let domainTargets = allDeployTargets.filter(t => t.domain === cert.domain && t.method !== 'nginx_bind');
 		let domainNode = E('div', { 'class': 'cert-inline-line', 'style': 'flex-wrap:wrap;' }, [
 			E('span', { 'style': 'font-weight:600;white-space:nowrap;' }, cert.domain),
 			...boundSrvs.map(s => E('span', { 'class': 'cert-tag cert-tag-ok' }, 'LuCI (' + s.name + ')')),
@@ -2187,7 +2210,7 @@ function _renderCertsPanel(container, status, mapObj) {
 			])
 			: E('span', { 'style': 'opacity:0.6;' }, '—');
 
-		let stNode = _renderDiscoveredStateBadge(item);
+		let stNode = _renderDiscoveredStateBadge(item, discovered);
 
 		let actionNode;
 		if (!item.can_deploy) {
