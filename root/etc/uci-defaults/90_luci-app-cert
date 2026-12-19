@@ -15,7 +15,22 @@ if [ -x /etc/init.d/rpcd ]; then
 fi
 
 if [ -x /etc/init.d/cert ]; then
-	/etc/init.d/cert disable >/dev/null 2>&1 || true
+	_email=""
+	_has_enabled=0
+	if command -v uci >/dev/null 2>&1; then
+		_email=$(uci -q get cert.global.account_email 2>/dev/null || true)
+		for _sec in $(uci -q show cert 2>/dev/null | sed -n 's/^cert\.\([^.=]*\)=cert$/\1/p'); do
+			if [ "$(uci -q get "cert.${_sec}.enabled" 2>/dev/null || echo 1)" = "1" ]; then
+				_has_enabled=1
+				break
+			fi
+		done
+	fi
+	if [ -n "$_email" ] && [ "$_email" != "email@example.org" ] && [ "$_has_enabled" = "1" ]; then
+		/etc/init.d/cert enable >/dev/null 2>&1 || true
+	else
+		/etc/init.d/cert disable >/dev/null 2>&1 || true
+	fi
 fi
 
 exit 0

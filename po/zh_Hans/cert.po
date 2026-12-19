@@ -1040,3 +1040,207 @@ msgstr "一键开启反代"
 
 msgid "Enable TLS & Sync"
 msgstr "一键启用 HTTPS"
+
+msgid "Waiting"
+msgstr "等待中"
+
+msgid "Config Error"
+msgstr "配置异常"
+
+msgid "Not Probed"
+msgstr "未探测"
+
+msgid "Not probed yet"
+msgstr "尚未探测"
+
+msgid "DNS API credentials not configured"
+msgstr "未配置 DNS API 凭据"
+
+msgid "System clock not synced yet (NTP pending)"
+msgstr "系统时间尚未同步（等待 NTP 对时）"
+
+msgid "No active WAN interface detected"
+msgstr "未检测到已连接的活跃 WAN 接口"
+
+msgid "WAN only has private/CGNAT IP (%s); public IP required"
+msgstr "WAN 口仅获取到私网/CGNAT 地址 (%s)，需具备公网 IP"
+
+msgid "No public IPv4/IPv6 address on active WAN interfaces"
+msgstr "活跃 WAN 接口上暂无公网 IPv4 / IPv6 地址"
+
+msgid "Matched WAN: %s"
+msgstr "命中活跃 WAN：%s"
+
+msgid "All preconditions satisfied"
+msgstr "所有前置条件均已就绪"
+
+msgid "External DNS returned private/CGNAT IP (%s)"
+msgstr "外部 DNS 解析返回了私网/CGNAT 地址 (%s)"
+
+msgid "DNS (%s) does not match active WAN IP (%s)"
+msgstr "外部 DNS 解析 (%s) 与当前 WAN 公网 IP (%s) 不一致"
+
+msgid "Failed to query external public DNS resolvers"
+msgstr "无法连接外部公共 DNS 服务器进行解析验证"
+
+msgid "Domain not yet resolved by external public DNS"
+msgstr "外部公共 DNS 暂未解析到该域名的 A / AAAA 记录"
+
+msgid "Probing..."
+msgstr "探测中..."
+
+msgid "Readiness probe failed: %s"
+msgstr "就绪探测失败：%s"
+
+msgid "Unknown error"
+msgstr "未知错误"
+
+msgid "Probe completed: no enabled certificate tasks to check."
+msgstr "探测完成：当前没有已启用的证书任务。"
+
+msgid "Readiness probe passed for all %d enabled task(s)."
+msgstr "就绪探测通过：全部 %d 个已启用任务均满足申请条件。"
+
+msgid "Readiness probe: %d / %d ready. %s: %s"
+msgstr "就绪探测：%d / %d 已就绪。%s：%s"
+
+msgid "Public WAN IP: %s"
+msgstr "公网 WAN IP：%s"
+
+msgid "Private/CGNAT WAN: %s"
+msgstr "私网/CGNAT WAN：%s"
+
+msgid "Public WAN OK"
+msgstr "公网 WAN 正常"
+
+msgid "Private/CGNAT Only"
+msgstr "仅私网/CGNAT"
+
+msgid "Environment Probe"
+msgstr "环境探测"
+
+msgid "Pending Probe"
+msgstr "等待探测"
+
+msgid "Click \"Probe Readiness\" to check WAN & DNS"
+msgstr "点击“探测就绪”检查公网 WAN 与域名解析"
+
+msgid "acme.sh Missing"
+msgstr "acme.sh 缺失"
+
+msgid "WAN Ready"
+msgstr "WAN 就绪"
+
+msgid "Ready to Issue"
+msgstr "环境已就绪"
+
+msgid "%d / %d Ready"
+msgstr "%d / %d 已就绪"
+
+msgid "WAN IP Not Ready"
+msgstr "公网 IP 未就绪"
+
+msgid "DNS Pending"
+msgstr "域名解析未对齐"
+
+msgid "Core: %s · %d DNS APIs"
+msgstr "内核：%s · %d 个 DNS API"
+
+msgid "Core: acme.sh missing (%d DNS APIs)"
+msgstr "内核：acme.sh 缺失（%d 个 DNS API）"
+
+msgid "Details ▾"
+msgstr "明细 ▾"
+
+msgid "Details ▴"
+msgstr "收起 ▴"
+
+msgid "Probing"
+msgstr "探测中"
+
+msgid "Probing network and DNS..."
+msgstr "正在自动探测公网与解析..."
+
+msgid "DNS Matched"
+msgstr "解析已对齐"
+
+msgid "See environment notice below"
+msgstr "详情见下方环境提示"
+
+msgid "No Domains"
+msgstr "暂无探测域名"
+
+msgid "See notice below"
+msgstr "详情见下方提示"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Operating normally with no faults"
+msgstr "目前无故障运行"
+
+msgid "Service"
+msgstr "服务状态"
+
+msgid "Global"
+msgstr "全局配置"
+
+msgid "Legacy Certs"
+msgstr "遗留证书"
+
+msgid "Account"
+msgstr "账户配置"
+
+msgid "Account email is unset; configure a real email in Global Settings before issuing certificates."
+msgstr "未配置有效账户邮箱，请先前往“全局配置”填写邮箱后再签发证书。"
+
+msgid "Challenge port %s is already in use; Standalone/ALPN HTTP validation will fail."
+msgstr "验证端口 %s 已被占用，Standalone / ALPN 模式将无法完成签发。"
+
+msgid "Issuance Failed"
+msgstr "签发失败"
+
+msgid "Processing..."
+msgstr "处理中..."
+
+msgid "Deploy Failed"
+msgstr "部署失败"
+
+msgid "Cert Expired"
+msgstr "证书已过期"
+
+msgid "Certificate has expired (%s); renew immediately."
+msgstr "证书已于 %s 过期，请立即检查并重新续签。"
+
+msgid "Expiring Soon"
+msgstr "证书临期"
+
+msgid "Certificate expires in %d day(s) (%s); verify automatic renewal."
+msgstr "证书将在 %d 天后（%s）过期，请确认自动续期是否正常。"
+
+msgid "Referenced certificate file is missing: %s"
+msgstr "服务引用的证书文件不存在：%s"
+
+msgid "No Active WAN IP"
+msgstr "无活跃公网 WAN IP"
+
+msgid "NTP Synced"
+msgstr "NTP 时间正常"
+
+msgid "Clock Unsynced"
+msgstr "系统时间未同步"
+
+msgid "Unresolved"
+msgstr "未解析"
+
+msgid "Readiness Probe"
+msgstr "就绪探测"
+
+msgid "Checked at %s"
+msgstr "探测于 %s"
+
+msgid "Probe Readiness"
+msgstr "探测就绪"
+
+msgid "Probe"
+msgstr "探测"

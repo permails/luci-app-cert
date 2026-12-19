@@ -27,6 +27,13 @@ const callServiceAction = rpc.declare({
 	expect: {}
 });
 
+const callProbeReadiness = rpc.declare({
+	object: 'luci.cert',
+	method: 'probe_readiness',
+	params: ['section'],
+	expect: {}
+});
+
 function _actionCode(res) {
 	return (res && typeof res.code === 'number') ? res.code : 1;
 }
@@ -34,9 +41,12 @@ function _actionCode(res) {
 let _statusBox = null;
 let _certsBox = null;
 let _latestStatus = {};
+let _latestMapObj = null;
 let _selectedTarget = null;
 let _actionFeedback = null;
 let _actionFeedbackTimer = null;
+let _autoProbeInFlight = false;
+let _lastAutoProbeMs = 0;
 
 return view.extend({
 	load() {
@@ -68,7 +78,7 @@ return view.extend({
 			#maincontent #cbi-cert > h2 { margin-top: 0 !important; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 			#cert_service_badge { font-size: 12px; padding: 3px 10px; line-height: 1.4; }
 			#maincontent #cbi-cert > .cbi-map-descr { margin-bottom: 14px; }
-			#maincontent #cert_status_panel, #maincontent .cert-tables-box { background: var(--background-color-medium); background: color-mix(in srgb, var(--background-color-low) 60%, var(--background-color-high)); border: 1px solid var(--border-color-low); border-radius: 10px; padding: 18px 20px; margin: 0 0 16px 0; }
+			#maincontent #cert_status_panel, #maincontent .cert-tables-box { background: var(--background-color-medium); background: color-mix(in srgb, var(--background-color-low) 60%, var(--background-color-high)); border: 1px solid var(--border-color-low); border-radius: 10px; padding: 18px 20px; margin: 0 0 16px 0; box-sizing: border-box; max-width: 100%; }
 			#maincontent .cert-tables-box { margin-bottom: 0; }
 			#maincontent .cert-tables-box > #cbi-cert-cert { margin-top: 0 !important; }
 			#modal_overlay > .modal.cbi-modal { border-radius: 10px; border: 1px solid var(--border-color-low); padding: 18px 22px 14px 22px; overflow: visible; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16); }
@@ -122,16 +132,16 @@ return view.extend({
 			.cert-toolbar select { width: auto; min-width: 170px; max-width: 260px; height: 28px; padding: 2px 8px; font-size: 12.5px; border-radius: 3px; }
 			.cert-toolbar .cbi-button[disabled] { opacity: 0.45; cursor: not-allowed; }
 			.cert-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 4px; }
-			.cert-card { padding: 14px 16px; border-radius: 8px; border: 1px solid var(--border-color-low); background: var(--background-color-high); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05); display: flex; flex-direction: column; justify-content: space-between; min-height: 90px; }
+			.cert-card { padding: 14px 16px; border-radius: 8px; border: 1px solid var(--border-color-low); background: var(--background-color-high); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05); display: flex; flex-direction: column; justify-content: space-between; min-height: 90px; min-width: 0; max-width: 100%; box-sizing: border-box; }
 			.cert-card-ok { background: color-mix(in srgb, var(--success-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--success-color-high) 18%, var(--border-color-low)); }
 			.cert-card-info { background: color-mix(in srgb, var(--primary-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--primary-color-high) 18%, var(--border-color-low)); }
 			.cert-card-warn { background: color-mix(in srgb, var(--warn-color-high) 7%, var(--background-color-high)); border-color: color-mix(in srgb, var(--warn-color-high) 36%, var(--border-color-low)); }
 			.cert-card-err { background: color-mix(in srgb, var(--error-color-high) 5.5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--error-color-high) 26%, var(--border-color-low)); }
-			.cert-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+			.cert-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
 			.cert-card-title { font-size: 12px; font-weight: 600; color: var(--text-color-medium); }
-			.cert-card-body { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; flex: 1 1 auto; }
-			.cert-card-main { font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--text-color-high); word-break: break-word; }
-			.cert-card-sub { font-size: 12px; color: var(--text-color-medium); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+			.cert-card-body { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; flex: 1 1 auto; min-width: 0; max-width: 100%; }
+			.cert-card-main { font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--text-color-high); overflow-wrap: anywhere; word-break: break-word; }
+			.cert-card-sub { font-size: 12px; color: var(--text-color-medium); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 			.cert-dot { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 			.cert-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
 			.cert-dot-ok { color: var(--success-color-low); background: rgba(var(--success-color-high-rgb), 0.12); }
@@ -176,14 +186,18 @@ return view.extend({
 			:root[data-darkmode="true"] .cert-tag-warn { color: var(--warn-color-low); }
 			:root[data-darkmode="true"] .cert-tag-err { color: var(--error-color-high); }
 			:root[data-darkmode="true"] .cert-tag-info { color: var(--primary-color-high); }
-			.cert-note { margin-top: 10px; padding: 8px 12px; border-radius: 4px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); border-left: 3px solid var(--warn-color-high); background: var(--background-color-medium); color: var(--text-color-high); }
-			.cert-note-err { border-left-color: var(--error-color-high); }
-			.cert-action-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px 0; padding: 10px 14px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--primary-color-high) 28%, var(--border-color-low)); border-left: 4px solid var(--primary-color-high); background: color-mix(in srgb, var(--primary-color-high) 8%, var(--background-color-high)); color: var(--text-color-high); box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
-			.cert-action-banner-ok { border-color: color-mix(in srgb, var(--success-color-high) 30%, var(--border-color-low)); border-left-color: var(--success-color-high); background: color-mix(in srgb, var(--success-color-high) 8%, var(--background-color-high)); }
-			.cert-action-banner-err { border-color: color-mix(in srgb, var(--error-color-high) 34%, var(--border-color-low)); border-left-color: var(--error-color-high); background: color-mix(in srgb, var(--error-color-high) 8%, var(--background-color-high)); }
-			.cert-action-banner-body { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.5; }
-			.cert-action-banner-close { border: none; background: transparent; color: var(--text-color-medium); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; border-radius: 4px; flex: 0 0 auto; }
-			.cert-action-banner-close:hover { background: var(--background-color-medium); color: var(--text-color-high); }
+			.cert-note { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); background: var(--background-color-medium); color: var(--text-color-high); box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+			.cert-note-err { border-color: color-mix(in srgb, var(--error-color-high) 28%, var(--border-color-low)); background: color-mix(in srgb, var(--error-color-high) 6%, var(--background-color-high)); }
+			.cert-status-notice { margin-top: 12px; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); background: var(--background-color-high); color: var(--text-color-high); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; display: flex; flex-direction: column; gap: 6px; }
+			.cert-status-notice-ok { background: color-mix(in srgb, var(--success-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--success-color-high) 22%, var(--border-color-low)); }
+			.cert-status-notice-info { background: color-mix(in srgb, var(--primary-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--primary-color-high) 24%, var(--border-color-low)); }
+			.cert-status-notice-err { background: color-mix(in srgb, var(--error-color-high) 6%, var(--background-color-high)); border-color: color-mix(in srgb, var(--error-color-high) 28%, var(--border-color-low)); }
+			.cert-status-notice-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; min-width: 0; max-width: 100%; }
+			.cert-status-notice-feedback { justify-content: space-between; }
+			.cert-status-notice-feedback-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; min-width: 0; flex: 1 1 auto; }
+			.cert-notice-close { border: none; background: transparent; color: var(--text-color-medium); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; border-radius: 4px; flex: 0 0 auto; }
+			.cert-notice-close:hover { background: var(--background-color-medium); color: var(--text-color-high); }
+			.cert-task-actions { display: inline-flex; gap: 6px; flex-wrap: nowrap; justify-content: flex-end; align-items: center; }
 			.cert-dns-meta { margin-bottom: 8px; font-size: 12px; opacity: 0.8; display: flex; flex-wrap: wrap; gap: 4px 12px; word-break: break-word; overflow-wrap: anywhere; }
 			.cert-dns-meta code { word-break: break-all; }
 			.cert-inline-line { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; max-width: 100%; }
@@ -215,18 +229,21 @@ return view.extend({
 				#maincontent ul.tabs { margin: 0 0 12px 0; padding: 4px; background: color-mix(in srgb, var(--background-color-low) 60%, var(--background-color-high)); background-image: none; }
 				#maincontent ul.tabs > li { flex: 1 1 auto; justify-content: center; height: auto !important; }
 				#maincontent ul.tabs > li > a { width: 100%; text-align: center; padding: 6px 10px; line-height: 1.35; font-size: 13px; }
-				#maincontent #cert_status_panel, #maincontent .cert-tables-box { padding: 14px 12px; border-radius: 8px; margin-bottom: 12px; }
+				#maincontent #cert_status_panel, #maincontent .cert-tables-box { padding: 14px 12px; border-radius: 8px; margin-bottom: 12px; overflow-x: hidden; }
 				.cert-header-bar { flex-direction: column; align-items: stretch; gap: 8px; }
 				.cert-toolbar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 				.cert-toolbar select { grid-column: 1 / -1; width: 100%; min-width: 0; max-width: none; height: 38px; font-size: 16px; box-sizing: border-box; }
 				.cert-toolbar .cert-svc-btn, .cert-toolbar .cert-abort-btn { grid-column: 1 / -1; }
 				.cert-toolbar .cbi-button { width: 100%; min-height: 36px; margin: 0; box-sizing: border-box; text-align: center; }
+				.cert-tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+				.cert-panel-body { overflow-x: hidden; }
 				.cert-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 				.cert-card { min-height: 82px; padding: 12px 13px; }
 				.cert-card-main { font-size: 16px; }
 				.cert-panel, #cbi-cert-cert { margin-top: 14px; }
 				.cert-panel-head, #cbi-cert-cert > h3 { min-width: 152px; max-width: 100%; height: 34px; padding: 0 12px; font-size: 13px; margin-bottom: 6px !important; }
-				.cert-panel .table.cbi-section-table, #cbi-cert-cert .table.cbi-section-table { display: flex; flex-direction: column; width: 100%; }
+				.cert-panel .table.cbi-section-table, #cbi-cert-cert .table.cbi-section-table,
+				.cert-panel .table.cbi-section-table > tbody, #cbi-cert-cert .table.cbi-section-table > tbody { display: flex; flex-direction: column; width: 100%; }
 				.cert-panel .tr.table-titles, #cbi-cert-cert .tr.cbi-section-table-titles { display: none !important; }
 				.cert-panel .tr:not(.table-titles):not(.placeholder), #cbi-cert-cert .tr:not(.cbi-section-table-titles):not(.placeholder) { display: flex; flex-wrap: wrap; align-items: flex-start; padding: 10px 12px; margin: 0; border-top: 1px solid var(--border-color-low); gap: 6px 10px; }
 				.cert-panel .tr.table-titles + .tr, #cbi-cert-cert .tr.cbi-section-table-titles + .tr { border-top: none; }
@@ -235,7 +252,7 @@ return view.extend({
 				.cert-issuer-text { max-width: 100%; white-space: normal; }
 				.cert-panel .td[data-title]::before, #cbi-cert-cert .td[data-title]::before { content: attr(data-title); display: block; font-size: 11px; font-weight: 600; color: var(--text-color-medium); margin-bottom: 2px; }
 				.cert-panel .td.cbi-section-actions, #cbi-cert-cert .td.cbi-section-actions { flex: 1 1 100% !important; width: 100%; max-width: 100%; padding: 8px 0 2px 0; border-top: 1px dashed var(--border-color-low) !important; text-align: left; white-space: normal; }
-				.cert-panel .td.cbi-section-actions > *, #cbi-cert-cert .td.cbi-section-actions > * { display: flex !important; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
+				.cert-panel .td.cbi-section-actions > *, #cbi-cert-cert .td.cbi-section-actions > * { display: flex !important; flex-wrap: wrap !important; justify-content: flex-end; gap: 6px; width: 100%; }
 				.cert-panel .td.cbi-section-actions .cbi-button, #cbi-cert-cert .td.cbi-section-actions .cbi-button { width: auto; flex: 1 1 auto; min-height: 34px; text-align: center; }
 				#cbi-cert-cert .cbi-section-create { padding: 10px 12px; flex-wrap: wrap; box-sizing: border-box; }
 				#cbi-cert-cert .cbi-section-create > div, #cbi-cert-cert .cbi-section-create input[type="text"] { flex: 1 1 180px; width: 100%; min-width: 0; font-size: 16px; min-height: 36px; box-sizing: border-box; }
@@ -245,9 +262,9 @@ return view.extend({
 				#modal_overlay > .modal.cbi-modal > .button-row { margin: 12px -14px -12px -14px; padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 				#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li { flex: 1 1 auto; text-align: center; height: auto !important; }
 				#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li > a { padding: 6px 10px; line-height: 1.35; font-size: 12.5px; }
-				#modal_overlay > .modal.cbi-modal .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-				#modal_overlay > .modal.cbi-modal .cbi-value > label.cbi-value-title { width: 100% !important; text-align: left !important; padding: 0 !important; margin-bottom: 2px; }
-				#modal_overlay > .modal.cbi-modal .cbi-value > .cbi-value-field { width: 100% !important; margin-left: 0 !important; }
+				#modal_overlay > .modal.cbi-modal .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 !important; }
+				#modal_overlay > .modal.cbi-modal .cbi-value > label.cbi-value-title { width: 100% !important; flex: 0 0 auto !important; height: auto !important; min-height: 0 !important; text-align: left !important; padding: 0 !important; margin: 0 0 2px 0 !important; }
+				#modal_overlay > .modal.cbi-modal .cbi-value > .cbi-value-field { width: 100% !important; flex: 0 0 auto !important; min-width: 0; max-width: 100%; margin-left: 0 !important; }
 				.cert-combo, .cert-creds-wrap { max-width: 100%; }
 				.cert-combo-input, .cert-cred-input { font-size: 16px !important; min-height: 38px; }
 				.cert-combo-list { max-height: 42vh; }
@@ -543,6 +560,7 @@ return view.extend({
 		}, this);
 
 		poll.add(() => _refreshStatus(m), 5);
+		_maybeAutoProbe(m, _latestStatus);
 
 		let _origRenderContents = m.renderContents;
 		m.renderContents = function () {
@@ -582,6 +600,7 @@ function _refreshStatus(mapObj) {
 		if (_certsBox) {
 			_renderCertsPanel(_certsBox, _latestStatus, mapObj);
 		}
+		_maybeAutoProbe(mapObj, _latestStatus);
 	});
 }
 
@@ -615,45 +634,11 @@ function _localizeServiceOutput(action, raw) {
 	return _('Action "%s" executed.').format(action);
 }
 
-function _buildActionFeedbackNode() {
-	if (!_actionFeedback || !_actionFeedback.text)
-		return null;
-	let tone = _actionFeedback.tone || 'info';
-	let cls = 'cert-action-banner' +
-		(tone === 'ok' ? ' cert-action-banner-ok' : (tone === 'err' ? ' cert-action-banner-err' : ''));
-	let tagCls = tone === 'ok' ? 'cert-tag-ok' : (tone === 'err' ? 'cert-tag-err' : 'cert-tag-info');
-	let tagText = tone === 'ok' ? _('Success') : (tone === 'err' ? _('Failed') : _('Notice'));
-	return E('div', { 'class': cls, 'id': 'cert_action_feedback' }, [
-		E('div', { 'class': 'cert-action-banner-body' }, [
-			E('span', { 'class': 'cert-tag ' + tagCls }, tagText),
-			E('span', {}, _actionFeedback.text)
-		]),
-		E('button', {
-			'type': 'button',
-			'class': 'cert-action-banner-close',
-			'title': _('Dismiss'),
-			'click': function () {
-				_setActionFeedback(null, '');
-			}
-		}, '×')
-	]);
-}
-
 function _syncActionFeedbackNode() {
-	if (!_statusBox) return;
-	let statusInner = _statusBox.querySelector('#cert_status_inner') || _statusBox;
-	let existing = statusInner.querySelector('#cert_action_feedback');
-	if (existing && existing.parentNode)
-		existing.parentNode.removeChild(existing);
-	let node = _buildActionFeedbackNode();
-	if (!node) return;
-	let header = statusInner.querySelector('.cert-header-bar');
-	if (header && header.nextSibling)
-		statusInner.insertBefore(node, header.nextSibling);
-	else if (header)
-		statusInner.appendChild(node);
-	else
-		statusInner.insertBefore(node, statusInner.firstChild);
+	let statusInner = document.getElementById('cert_status_inner');
+	if (statusInner) {
+		_renderStatusPanel(statusInner, _latestStatus, _latestMapObj);
+	}
 }
 
 function _setActionFeedback(tone, text) {
@@ -673,7 +658,7 @@ function _setActionFeedback(tone, text) {
 			_actionFeedback = null;
 			_actionFeedbackTimer = null;
 			_syncActionFeedbackNode();
-		}, 18000);
+		}, 14000);
 	}
 }
 
@@ -709,6 +694,226 @@ function _runInitAction(action, sectionId, mapObj, saveFirst, btnEl, busyLabel) 
 		}
 		_setActionFeedback('err', _('Failed to run %s: %s').format(action, err.message || err));
 	});
+}
+
+function _formatProbeReason(secProbe, wanInfo) {
+	if (!secProbe)
+		return _('Probing...');
+	let doms = Array.isArray(secProbe.domains) ? secProbe.domains.filter(d => !d.wildcard_skipped) : [];
+	let wanList = (wanInfo && Array.isArray(wanInfo.public_ips)) ? wanInfo.public_ips.map(w => w.ip) : [];
+	switch (secProbe.code) {
+		case 'disabled':
+			return _('Certificate is disabled');
+		case 'email_missing':
+			return _('Account email unset');
+		case 'no_domains':
+			return _('No domains configured');
+		case 'no_dns_api':
+			return _('DNS validation selected without DNS API');
+		case 'no_credentials':
+			return _('DNS API credentials not configured');
+		case 'clock_unsynced':
+			return _('System clock not synced yet (NTP pending)');
+		case 'no_wan_up':
+			return _('No active WAN interface detected');
+		case 'no_public_wan': {
+			let privs = (wanInfo && Array.isArray(wanInfo.private_ips)) ? wanInfo.private_ips : [];
+			if (privs.length > 0) {
+				let sample = privs.map(p => p.interface + ': ' + p.ip + (p.is_cgnat ? ' (CGNAT)' : '')).join(', ');
+				return _('WAN only has private/CGNAT IP (%s); public IP required').format(sample);
+			}
+			return _('No public IPv4/IPv6 address on active WAN interfaces');
+		}
+		case 'ready': {
+			let hits = [];
+			for (let d of doms) {
+				for (let m of (d.matched || [])) {
+					let ifStr = (m.interfaces && m.interfaces.length > 0) ? m.interfaces.join('/') : 'wan';
+					hits.push(ifStr + ': ' + m.ip);
+				}
+			}
+			return hits.length > 0 ? _('Matched WAN: %s').format(hits.join(', ')) : _('All preconditions satisfied');
+		}
+		case 'dns_private_ip': {
+			let ips = [];
+			for (let d of doms) {
+				for (let p of (d.resolved_private_ips || [])) ips.push(p);
+			}
+			return _('External DNS returned private/CGNAT IP (%s)').format(ips.join(', ') || '—');
+		}
+		case 'ip_mismatch': {
+			let resIps = [];
+			for (let d of doms) {
+				for (let p of (d.unmatched_public_ips || [])) {
+					if (resIps.indexOf(p) < 0) resIps.push(p);
+				}
+			}
+			return _('DNS (%s) does not match active WAN IP (%s)').format(resIps.join(', ') || '—', wanList.join(', ') || '—');
+		}
+		case 'dns_unreachable':
+			return _('Failed to query external public DNS resolvers');
+		case 'dns_unresolved':
+			return _('Domain not yet resolved by external public DNS');
+		default:
+			return secProbe.code || '';
+	}
+}
+
+function _maybeAutoProbe(mapObj, status) {
+	if (_autoProbeInFlight)
+		return;
+	let nowMs = Date.now();
+	if (nowMs - _lastAutoProbeMs < 90000)
+		return;
+	let sections = uci.sections('cert', 'cert').filter(s => s.enabled !== '0');
+	let probe = status && status.probe;
+	let nowSec = Math.floor(nowMs / 1000);
+	let stale = !probe || !probe.updated_epoch || (nowSec - probe.updated_epoch > 120) ||
+		sections.some(s => !probe.sections || !probe.sections[s['.name']]);
+	if (!stale)
+		return;
+
+	_autoProbeInFlight = true;
+	_lastAutoProbeMs = nowMs;
+	callProbeReadiness('').then(res => {
+		_autoProbeInFlight = false;
+		if (!res || res.error)
+			return;
+		_latestStatus.probe = res;
+		let statusInner = document.getElementById('cert_status_inner');
+		if (statusInner)
+			_renderStatusPanel(statusInner, _latestStatus, mapObj);
+	}).catch(() => {
+		_autoProbeInFlight = false;
+	});
+}
+
+function _buildEnvProbeCard(status, acmeshOk, enabledSections) {
+	let probe = status.probe || {};
+	let hasProbe = Boolean(probe && probe.updated_at);
+	let wan = probe.wan || {};
+	let pubIps = Array.isArray(wan.public_ips) ? wan.public_ips : [];
+	let privIps = Array.isArray(wan.private_ips) ? wan.private_ips : [];
+	let clock = probe.clock || {};
+	let secMap = probe.sections || {};
+	let enabledProbes = enabledSections.map(s => secMap[s['.name']]).filter(Boolean);
+	let readyCnt = enabledProbes.filter(p => p.ready).length;
+	let waitItem = enabledProbes.find(p => !p.ready);
+
+	let cardTone = 'cert-card-info';
+	let dotTone = 'cert-dot-info';
+	let dotText = _('Probing');
+	let mainText = _('Probing...');
+	let envSummary = _('Probing network and DNS...');
+
+	if (!acmeshOk) {
+		cardTone = 'cert-card-err';
+		dotTone = 'cert-dot-err';
+		dotText = _('Missing');
+		mainText = _('acme.sh Missing');
+	} else if (hasProbe) {
+		let primaryV4 = pubIps.find(w => w.family === 4);
+		let v6Cnt = pubIps.filter(w => w.family === 6).length;
+		let wanText = '';
+		if (primaryV4) {
+			let ifName = (primaryV4.interfaces && primaryV4.interfaces.length > 0) ? primaryV4.interfaces[0] : 'wan';
+			wanText = ifName + ': ' + primaryV4.ip + (v6Cnt > 0 ? ' (+IPv6)' : '');
+		} else if (pubIps.length > 0) {
+			let ifName = (pubIps[0].interfaces && pubIps[0].interfaces.length > 0) ? pubIps[0].interfaces[0] : 'wan';
+			wanText = ifName + ': ' + pubIps[0].ip;
+		} else if (privIps.length > 0) {
+			wanText = privIps[0].interface + ': ' + privIps[0].ip;
+		}
+
+		if (enabledProbes.length === 0) {
+			let wanOk = Boolean(clock.ok && pubIps.length > 0);
+			cardTone = wanOk ? 'cert-card-ok' : 'cert-card-warn';
+			dotTone = wanOk ? 'cert-dot-ok' : 'cert-dot-warn';
+			dotText = wanOk ? _('WAN Ready') : _('Waiting');
+			mainText = pubIps.length > 0 ? _('Public WAN OK') : (privIps.length > 0 ? _('Private/CGNAT Only') : _('No Active WAN IP'));
+			envSummary = wanOk
+				? ((wanText ? (wanText + ' · ') : '') + _('NTP Synced'))
+				: _('See notice below');
+		} else if (readyCnt === enabledProbes.length) {
+			cardTone = 'cert-card-ok';
+			dotTone = 'cert-dot-ok';
+			dotText = _('Ready');
+			mainText = enabledProbes.length === 1 ? _('Ready to Issue') : _('%d / %d Ready').format(readyCnt, enabledProbes.length);
+			envSummary = (wanText ? (wanText + ' · ') : '') + _('DNS Matched') + ' · ' + (clock.ok ? _('NTP Synced') : _('Clock Unsynced'));
+		} else if (waitItem) {
+			cardTone = 'cert-card-warn';
+			dotTone = 'cert-dot-warn';
+			dotText = _('Waiting');
+			if (waitItem.code === 'no_public_wan' || waitItem.code === 'no_wan_up')
+				mainText = _('WAN IP Not Ready');
+			else if (waitItem.code === 'clock_unsynced')
+				mainText = _('Clock Unsynced');
+			else if (waitItem.code === 'no_domains')
+				mainText = _('No Domains');
+			else
+				mainText = _('DNS Pending');
+			envSummary = _('See notice below');
+		}
+	}
+
+	let coreLine = acmeshOk
+		? _('Core: %s · %d DNS APIs').format(
+			status.acmesh_version ? ('acme.sh v' + status.acmesh_version) : 'acme.sh',
+			status.dnsapi_count || 0)
+		: _('Core: acme.sh missing (%d DNS APIs)').format(status.dnsapi_count || 0);
+
+	return E('div', { 'class': 'cert-card ' + cardTone }, [
+		E('div', { 'class': 'cert-card-head' }, [
+			E('span', { 'class': 'cert-card-title' }, _('Environment Probe')),
+			E('span', { 'class': 'cert-dot ' + dotTone }, dotText)
+		]),
+		E('div', { 'class': 'cert-card-body' }, [
+			E('div', { 'class': 'cert-card-main' }, mainText),
+			E('div', { 'class': 'cert-card-sub', 'style': 'flex-direction:column;align-items:flex-start;gap:2px;' }, [
+				E('div', { 'style': 'width:100%;min-width:0;color:var(--text-color-high);overflow-wrap:anywhere;word-break:break-word;' }, envSummary),
+				E('div', { 'style': 'width:100%;min-width:0;overflow-wrap:anywhere;word-break:break-word;' }, coreLine)
+			])
+		])
+	]);
+}
+
+function _buildEnvProbeIssues(status, acmeshOk, enabledSections) {
+	if (!acmeshOk)
+		return [];
+	let probe = status.probe || {};
+	if (!probe || !probe.updated_at)
+		return [];
+	let wan = probe.wan || {};
+	let pubIps = Array.isArray(wan.public_ips) ? wan.public_ips : [];
+	let privIps = Array.isArray(wan.private_ips) ? wan.private_ips : [];
+	let clock = probe.clock || {};
+	let secMap = probe.sections || {};
+	let enabledProbes = enabledSections.map(s => secMap[s['.name']]).filter(Boolean);
+	let out = [];
+
+	if (enabledProbes.length === 0) {
+		if (!clock.ok) {
+			out.push({ tag: _('Environment Probe'), text: _('System clock not synced yet (NTP pending)') });
+		} else if (pubIps.length === 0) {
+			let msg = privIps.length > 0
+				? _('WAN only has private/CGNAT IP (%s); public IP required').format(
+					privIps.map(p => p.interface + ': ' + p.ip + (p.is_cgnat ? ' (CGNAT)' : '')).join(', '))
+				: _('No public IPv4/IPv6 address on active WAN interfaces');
+			out.push({ tag: _('Environment Probe'), text: msg });
+		}
+		return out;
+	}
+
+	for (let sp of enabledProbes) {
+		if (sp.ready)
+			continue;
+		out.push({
+			tag: _('Environment Probe'),
+			section: sp.section,
+			text: _formatProbeReason(sp, wan)
+		});
+	}
+	return out;
 }
 
 function _setServiceState(enable, btnEl, mapObj) {
@@ -1193,6 +1398,8 @@ function _showDeployModal(domain, mapObj) {
 }
 
 function _renderStatusPanel(container, status, mapObj) {
+	if (mapObj)
+		_latestMapObj = mapObj;
 	let serviceOk = Boolean(status.service_enabled);
 	let cronOk = Boolean(status.cron_running && status.cron_entry);
 	let acmeshOk = status.acmesh_present !== false;
@@ -1253,24 +1460,166 @@ function _renderStatusPanel(container, status, mapObj) {
 		portModeHint = _('No local port needed (DNS-01)');
 	}
 
-	let notices = [];
+	let issueItems = [];
 	if (!acmeshOk) {
-		notices.push(E('div', { 'class': 'cert-note cert-note-err' },
-			_('Missing /usr/lib/cert/client/acme.sh. Click "Update acme.sh & DNS APIs" or reinstall luci-app-cert.')));
+		issueItems.push({
+			tag: _('ACME Core'),
+			text: _('Missing /usr/lib/cert/client/acme.sh. Click "Update acme.sh & DNS APIs" or reinstall luci-app-cert.')
+		});
 	}
 	if (serviceOk && !cronOk) {
-		notices.push(E('div', { 'class': 'cert-note' },
-			_('OpenWrt cert service is stopped/inactive. Click "Enable Service" above to enable autostart and scheduled renewal.')));
+		issueItems.push({
+			tag: _('Service'),
+			text: _('OpenWrt cert service is stopped/inactive. Click "Enable Service" above to enable autostart and scheduled renewal.')
+		});
 	}
 	if (statuses._global && statuses._global.state === 'failed') {
-		notices.push(E('div', { 'class': 'cert-note cert-note-err' },
-			_('Global config error: %s').format(statuses._global.message || '')));
+		issueItems.push({
+			tag: _('Global'),
+			text: _('Global config error: %s').format(statuses._global.message || '')
+		});
+	}
+	if (emailMissing) {
+		issueItems.push({
+			tag: _('Account'),
+			text: _('Account email is unset; configure a real email in Global Settings before issuing certificates.')
+		});
+	}
+	if (conflictPorts.length > 0) {
+		issueItems.push({
+			tag: _('Port Conflict'),
+			text: _('Challenge port %s is already in use; Standalone/ALPN HTTP validation will fail.').format(conflictPorts.join(' / '))
+		});
 	}
 	if (externalCerts.length > 0) {
-		notices.push(E('div', { 'class': 'cert-note' },
-			_('Detected external/legacy certificates (%s). luci-app-cert stores state in /etc/cert/acme and symlinks in /etc/ssl/cert.')
-				.format(externalCerts.join(', '))));
+		issueItems.push({
+			tag: _('Legacy Certs'),
+			text: _('Detected external/legacy certificates (%s). luci-app-cert stores state in /etc/cert/acme and symlinks in /etc/ssl/cert.')
+				.format(externalCerts.join(', '))
+		});
 	}
+
+	let runningTasks = [];
+	for (let sec of enabledSections) {
+		let sname = sec['.name'];
+		let st = statuses[sname];
+		if (!st) continue;
+		if (st.state === 'failed') {
+			issueItems.push({
+				tag: _('Issuance Failed'),
+				section: sname,
+				text: _localizeTaskMessage(st.message) + (st.time ? (' (' + st.time + ')') : '')
+			});
+		} else if (st.state === 'running') {
+			runningTasks.push({
+				section: sname,
+				text: _localizeTaskMessage(st.message) || _('Processing...')
+			});
+		}
+	}
+
+	let deployStatuses = status.deploy_statuses || {};
+	for (let t of uci.sections('cert', 'deploy')) {
+		if (t.enabled === '0') continue;
+		let sid = t['.name'];
+		let dst = deployStatuses[sid];
+		if (dst && dst.state === 'failed') {
+			issueItems.push({
+				tag: _('Deploy Failed'),
+				section: t.name || sid,
+				text: (dst.message || dst.state) + (dst.time ? (' (' + dst.time + ')') : '')
+			});
+		}
+	}
+
+	for (let cert of certs) {
+		let [expiryStr, daysLeft] = _formatDateAndLeft(cert.not_after);
+		if (daysLeft === '') continue;
+		if (daysLeft <= 0) {
+			issueItems.push({
+				tag: _('Cert Expired'),
+				section: cert.domain,
+				text: _('Certificate has expired (%s); renew immediately.').format(expiryStr)
+			});
+		} else if (daysLeft <= 7) {
+			issueItems.push({
+				tag: _('Expiring Soon'),
+				section: cert.domain,
+				text: _('Certificate expires in %d day(s) (%s); verify automatic renewal.').format(daysLeft, expiryStr)
+			});
+		}
+	}
+
+	let discoveredTargets = Array.isArray(status.discovered_targets) ? status.discovered_targets : [];
+	for (let item of discoveredTargets) {
+		if (item && item.cert_state === 'missing') {
+			issueItems.push({
+				tag: _('File Missing'),
+				section: item.name || item.id,
+				text: _('Referenced certificate file is missing: %s').format(item.cert_path || '—')
+			});
+		}
+	}
+
+	for (let pi of _buildEnvProbeIssues(status, acmeshOk, enabledSections)) {
+		issueItems.push(pi);
+	}
+
+	let hasFeedback = Boolean(_actionFeedback && _actionFeedback.text);
+	let fbTone = hasFeedback ? (_actionFeedback.tone || 'info') : '';
+	let noticeCls = 'cert-status-notice ';
+	if (issueItems.length > 0 || (hasFeedback && fbTone === 'err')) {
+		noticeCls += 'cert-status-notice-err';
+	} else if (runningTasks.length > 0 || (hasFeedback && fbTone === 'info')) {
+		noticeCls += 'cert-status-notice-info';
+	} else {
+		noticeCls += 'cert-status-notice-ok';
+	}
+
+	let noticeRows = [];
+	if (hasFeedback) {
+		let fbTagCls = fbTone === 'ok' ? 'cert-tag-ok' : (fbTone === 'warn' ? 'cert-tag-warn' : (fbTone === 'err' ? 'cert-tag-err' : 'cert-tag-info'));
+		let fbTagText = fbTone === 'ok' ? _('Success') : (fbTone === 'warn' ? _('Waiting') : (fbTone === 'err' ? _('Failed') : _('Notice')));
+		noticeRows.push(E('div', { 'class': 'cert-status-notice-row cert-status-notice-feedback' }, [
+			E('div', { 'class': 'cert-status-notice-feedback-main' }, [
+				E('span', { 'class': 'cert-tag ' + fbTagCls }, fbTagText),
+				E('span', {}, _actionFeedback.text)
+			]),
+			E('button', {
+				'type': 'button',
+				'class': 'cert-notice-close',
+				'title': _('Dismiss'),
+				'click': function () { _setActionFeedback(null, ''); }
+			}, '×')
+		]));
+	}
+
+	for (let item of issueItems) {
+		noticeRows.push(E('div', { 'class': 'cert-status-notice-row' }, [
+			E('span', { 'class': 'cert-tag cert-tag-err' }, item.tag),
+			item.section ? E('strong', {}, item.section + ':') : '',
+			E('span', {}, item.text)
+		]));
+	}
+
+	if (issueItems.length === 0 && runningTasks.length > 0) {
+		for (let rt of runningTasks) {
+			noticeRows.push(E('div', { 'class': 'cert-status-notice-row' }, [
+				E('span', { 'class': 'cert-dot cert-dot-info' }, _('Running')),
+				E('strong', {}, rt.section + ':'),
+				E('span', {}, rt.text)
+			]));
+		}
+	}
+
+	if (noticeRows.length === 0) {
+		noticeRows.push(E('div', { 'class': 'cert-status-notice-row' }, [
+			E('span', { 'class': 'cert-dot cert-dot-ok' }, _('Normal')),
+			E('span', {}, _('Operating normally with no faults'))
+		]));
+	}
+
+	let noticeBox = E('div', { 'class': noticeCls, 'id': 'cert_status_notice' }, noticeRows);
 
 	let summaryCards = E('div', { 'class': 'cert-summary-grid' }, [
 		E('div', { 'class': 'cert-card ' + (autoOk ? 'cert-card-ok' : 'cert-card-warn') }, [
@@ -1286,19 +1635,7 @@ function _renderStatusPanel(container, status, mapObj) {
 				])
 			])
 		]),
-		E('div', { 'class': 'cert-card ' + (acmeshOk ? 'cert-card-info' : 'cert-card-err') }, [
-			E('div', { 'class': 'cert-card-head' }, [
-				E('span', { 'class': 'cert-card-title' }, _('ACME Core')),
-				E('span', { 'class': 'cert-dot ' + (acmeshOk ? 'cert-dot-info' : 'cert-dot-err') },
-					acmeshOk ? _('Ready') : _('Missing'))
-			]),
-			E('div', { 'class': 'cert-card-body' }, [
-				E('div', { 'class': 'cert-card-main' }, status.acmesh_version ? ('acme.sh v' + status.acmesh_version) : (acmeshOk ? 'acme.sh' : '—')),
-				E('div', { 'class': 'cert-card-sub' }, [
-					E('span', {}, _('%d DNS providers loaded').format(status.dnsapi_count || 0))
-				])
-			])
-		]),
+		_buildEnvProbeCard(status, acmeshOk, enabledSections),
 		E('div', { 'class': 'cert-card ' + (conflictPorts.length > 0 ? 'cert-card-warn' : 'cert-card-info') }, [
 			E('div', { 'class': 'cert-card-head' }, [
 				E('span', { 'class': 'cert-card-title' }, _('Web Server')),
@@ -1428,11 +1765,8 @@ function _renderStatusPanel(container, status, mapObj) {
 		E('h3', {}, _('Runtime Status')),
 		toolbar
 	]));
-	let feedbackNode = _buildActionFeedbackNode();
-	if (feedbackNode)
-		container.appendChild(feedbackNode);
 	container.appendChild(summaryCards);
-	for (let n of notices) container.appendChild(n);
+	container.appendChild(noticeBox);
 }
 
 function _formatCronPretty(entry) {
@@ -1736,7 +2070,7 @@ function _renderCertsPanel(container, status, mapObj) {
 			]);
 		}
 
-		let btnGroup = E('div', { 'style': 'display:inline-flex;gap:6px;flex-wrap:nowrap;justify-content:flex-end;align-items:center;' }, [
+		let btnGroup = E('div', { 'class': 'cert-task-actions' }, [
 			E('button', {
 				'type': 'button',
 				'class': 'cbi-button cbi-button-action',

@@ -3,6 +3,7 @@
 import { access, basename, glob, popen, readfile, readlink, rename, stat, writefile } from 'fs';
 import { cursor } from 'uci';
 import { init_enabled } from 'luci.sys';
+import { probe_readiness, read_cached_probes } from '/usr/lib/cert/probe.uc';
 
 const CLIENT_DIR = '/usr/lib/cert/client';
 const DNSAPI_DIR = CLIENT_DIR + '/dnsapi';
@@ -1190,7 +1191,7 @@ const methods = {
 			let cron_raw = readfile('/etc/crontabs/root');
 			if (cron_raw) {
 				for (let line in split(cron_raw, '\n')) {
-					if (index(line, '/etc/init.d/cert') >= 0) {
+					if (index(line, '/etc/init.d/cert renew') >= 0) {
 						cron_entry = line;
 						break;
 					}
@@ -1217,8 +1218,19 @@ const methods = {
 				certs: issuedCerts,
 				nginx_servers: nginxServers,
 				discovered_targets: discoverTlsComponents(issuedCerts, nginxServers, deployTargets),
-				deploy_statuses: readKeyValStatuses(`${RUN_DIR}/deploy.*`, /^deploy\./)
+				deploy_statuses: readKeyValStatuses(`${RUN_DIR}/deploy.*`, /^deploy\./),
+				probe: read_cached_probes()
 			};
+		}
+	},
+
+	probe_readiness: {
+		args: { section: 'string' },
+		call: function(request) {
+			let sec = trim(request.args?.section || '');
+			if (sec && !match(sec, /^[A-Za-z0-9_]+$/))
+				return { error: 'Invalid section name' };
+			return probe_readiness({ section: sec });
 		}
 	},
 

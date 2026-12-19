@@ -1,0 +1,26 @@
+#!/bin/sh
+
+[ "${ACTION:-}" = "ifup" ] || exit 0
+case "${INTERFACE:-}" in
+	""|loopback|lan) exit 0 ;;
+esac
+
+[ -x /etc/init.d/cert ] || exit 0
+/etc/init.d/cert enabled >/dev/null 2>&1 || exit 0
+/etc/init.d/cert has_pending_bootstrap >/dev/null 2>&1 || exit 0
+
+STAMP="/var/run/cert/.ifup.pending"
+mkdir -p /var/run/cert 2>/dev/null || exit 0
+if [ -f "$STAMP" ]; then
+	now=$(date +%s 2>/dev/null || echo 0)
+	prev=$(cat "$STAMP" 2>/dev/null || echo 0)
+	case "$prev" in *[!0-9]*) prev=0 ;; esac
+	[ $((now - prev)) -lt 20 ] && exit 0
+fi
+
+date +%s > "$STAMP" 2>/dev/null || true
+(
+	sleep 15
+	rm -f "$STAMP" 2>/dev/null || true
+	/etc/init.d/cert auto_renew >/dev/null 2>&1 || true
+) </dev/null >/dev/null 2>&1 &

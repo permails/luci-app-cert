@@ -59,12 +59,12 @@ return view.extend({
 				#cbi-cert { padding: 14px 12px; border-radius: 8px; }
 				#cbi-cert > .cbi-section > h3 { padding: 10px 14px; font-size: 13.5px; }
 				#cbi-cert > .cbi-section > .cbi-section-node { padding: 4px 14px 8px 14px; }
-				#cbi-cert > .cbi-section .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 0; }
-				#cbi-cert > .cbi-section .cbi-value > label.cbi-value-title { width: 100% !important; text-align: left !important; padding: 0 !important; }
-				#cbi-cert > .cbi-section .cbi-value > .cbi-value-field { width: 100% !important; margin-left: 0 !important; }
-				#cbi-cert input[type="text"], #cbi-cert input[type="password"] { width: 100%; font-size: 16px; min-height: 38px; box-sizing: border-box; }
+				#cbi-cert > .cbi-section .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px 0; margin: 0 !important; }
+				#cbi-cert > .cbi-section .cbi-value > label.cbi-value-title { width: 100% !important; flex: 0 0 auto !important; height: auto !important; min-height: 0 !important; text-align: left !important; padding: 0 !important; margin: 0 !important; }
+				#cbi-cert > .cbi-section .cbi-value > .cbi-value-field { width: 100% !important; flex: 0 0 auto !important; min-width: 0; max-width: 100%; margin-left: 0 !important; }
+				#cbi-cert input[type="text"], #cbi-cert input[type="password"], #cbi-cert select, #cbi-cert .cbi-dropdown { width: 100%; max-width: 100%; font-size: 16px; min-height: 38px; box-sizing: border-box; }
 				#cbi-cert .cbi-button { white-space: normal; height: auto; min-height: 36px; line-height: 1.35; padding: 6px 12px; max-width: 100%; }
-				.cert-code-box { font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+				.cert-code-box { font-size: 11.5px; white-space: pre-wrap; word-break: break-word; max-width: 100%; box-sizing: border-box; }
 			}
 		`);
 

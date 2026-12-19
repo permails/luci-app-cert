@@ -15,6 +15,9 @@ LOG_TAG=cert
 extra_command "abort" "Abort running certificate issuances/renewals"
 extra_command "renew" "Run certificate issuances/renewals"
 extra_command "force_renew" "Force immediate certificate issuances/renewals"
+extra_command "auto_renew" "Run environment-gated automatic issuance for pending certificates"
+extra_command "has_pending_bootstrap" "Check whether any enabled certificate lacks an issued file"
+extra_command "sync_cron" "Synchronize scheduled renewal and bootstrap probe cron jobs"
 extra_command "deploy" "Deploy issued certificates to configured targets"
 extra_command "nginx_bind" "Bind or restore SSL certificate on luci-nginx server"
 extra_command "proxy_enable" "Enable Nginx HTTPS reverse proxy for a supported service"
@@ -22,23 +25,68 @@ extra_command "uhttpd_bind" "Bind SSL certificate on uhttpd server"
 extra_command "service_tls_enable" "Enable native TLS and deploy certificate for a service"
 extra_command "update_client" "Update built-in acme.sh and DNS API scripts"
 
+_check_pending_cert_cb() {
+	local sec="$1"
+	local en domains main_dom kt ddir
+	config_get_bool en "$sec" enabled 1
+	[ "$en" = 1 ] || return 0
+	config_get domains "$sec" domains
+	set -f
+	main_dom="$(first_arg $domains)"
+	set +f
+	[ -n "$main_dom" ] || return 0
+	config_get kt "$sec" key_type ec256
+	case "$kt" in
+		ec*) ddir="$STATE_DIR/${main_dom}_ecc" ;;
+		*) ddir="$STATE_DIR/$main_dom" ;;
+	esac
+	[ -f "$ddir/$main_dom.cer" ] || _PENDING_BOOTSTRAP=1
+}
+
+has_pending_bootstrap() {
+	_PENDING_BOOTSTRAP=0
+	config_load cert
+	config_foreach _check_pending_cert_cb cert
+	[ "$_PENDING_BOOTSTRAP" = 1 ]
+}
+
+sync_bootstrap_cron() {
+	local changed=0
+	local has_fast=0
+	[ -f /etc/crontabs/root ] && grep -q '/etc/init.d/cert auto_renew' /etc/crontabs/root 2>/dev/null && has_fast=1
+	if has_pending_bootstrap; then
+		if [ "$has_fast" = 0 ] && [ -d /etc/crontabs ]; then
+			echo "*/5 * * * * /etc/init.d/cert auto_renew" >>/etc/crontabs/root 2>/dev/null && changed=1
+		fi
+	else
+		if [ "$has_fast" = 1 ]; then
+			sed -i '\|/etc/init.d/cert auto_renew|d' /etc/crontabs/root 2>/dev/null && changed=1
+		fi
+	fi
+	[ "$changed" = 1 ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
+}
+
 ensure_cron() {
-	grep -q '/etc/init.d/cert' /etc/crontabs/root 2>/dev/null && return 0
-	if ! mkdir -p /etc/crontabs 2>/dev/null; then
-		log err "Failed to create /etc/crontabs directory for scheduled renewal"
-		return 1
+	local added=0
+	if ! grep -q '/etc/init.d/cert renew' /etc/crontabs/root 2>/dev/null; then
+		if ! mkdir -p /etc/crontabs 2>/dev/null; then
+			log err "Failed to create /etc/crontabs directory for scheduled renewal"
+			return 1
+		fi
+		local min hour hour2
+		min=$(hexdump -n 1 -e '/1 "%u"' /dev/urandom 2>/dev/null)
+		hour=$(hexdump -n 1 -e '/1 "%u"' /dev/urandom 2>/dev/null)
+		min=$(( ${min:-17} % 60 ))
+		hour=$(( (${hour:-2} % 5) + 1 ))
+		hour2=$(( hour + 12 ))
+		if ! echo "$min $hour,$hour2 * * * /etc/init.d/cert renew" >>/etc/crontabs/root 2>/dev/null; then
+			log err "Failed to write cert renewal schedule to /etc/crontabs/root"
+			return 1
+		fi
+		added=1
 	fi
-	local min hour hour2
-	min=$(hexdump -n 1 -e '/1 "%u"' /dev/urandom 2>/dev/null)
-	hour=$(hexdump -n 1 -e '/1 "%u"' /dev/urandom 2>/dev/null)
-	min=$(( ${min:-17} % 60 ))
-	hour=$(( (${hour:-2} % 5) + 1 ))
-	hour2=$(( hour + 12 ))
-	if ! echo "$min $hour,$hour2 * * * /etc/init.d/cert renew" >>/etc/crontabs/root 2>/dev/null; then
-		log err "Failed to write cert renewal schedule to /etc/crontabs/root"
-		return 1
-	fi
-	[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
+	sync_bootstrap_cron
+	[ "$added" = 1 ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
 }
 
 first_arg() {
@@ -142,14 +190,16 @@ get_cert() {
 		;;
 	esac
 
-	write_status "$section" "running" "Queued for issuance/renewal"
+	if [ "${AUTO_TRIGGER:-0}" != "1" ]; then
+		write_status "$section" "running" "Queued for issuance/renewal"
+	fi
 
 	procd_open_instance "$section"
 	procd_set_param command "$RUNNER" get
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_set_param env CHALLENGE_DIR="$CHALLENGE_DIR" CERT_DIR="$CERT_DIR"
-	procd_append_param env section="$section" FORCE_RENEW="${FORCE_RENEW:-0}"
+	procd_append_param env section="$section" FORCE_RENEW="${FORCE_RENEW:-0}" AUTO_TRIGGER="${AUTO_TRIGGER:-0}"
 	procd_append_param env account_email="$account_email" state_dir="$STATE_DIR" debug="$debug" log_level="$log_level"
 	procd_append_param env dns="$dns" validation_method="$validation_method" listen_port="$listen_port"
 
@@ -220,6 +270,9 @@ start_service() {
 	fi
 	chmod 0700 /etc/cert "$STATE_DIR" 2>/dev/null || true
 	ensure_cron
+	if has_pending_bootstrap; then
+		(sleep 10; /etc/init.d/cert auto_renew) </dev/null >/dev/null 2>&1 &
+	fi
 }
 
 service_started() {
@@ -268,7 +321,7 @@ ensure_service_active() {
 		echo "Service is disabled; run 'service cert enable && service cert start' first." >&2
 		return 1
 	fi
-	if ! grep -q '/etc/init.d/cert' /etc/crontabs/root 2>/dev/null; then
+	if ! grep -q '/etc/init.d/cert renew' /etc/crontabs/root 2>/dev/null; then
 		log err "Service is stopped; start the cert service before running issuance/renewal."
 		echo "Service is stopped; run 'service cert start' first." >&2
 		return 1
@@ -279,7 +332,8 @@ renew() {
 	ensure_service_active || return 1
 	TARGET_SECTION="${1:-}"
 	FORCE_RENEW=0
-	export TARGET_SECTION FORCE_RENEW
+	AUTO_TRIGGER=0
+	export TARGET_SECTION FORCE_RENEW AUTO_TRIGGER
 	ensure_cron
 	echo "Starting certificate issuance/renewal in the background; see system log for progress."
 	echo 'Issuances/renewals can be aborted with `service cert abort`.'
@@ -290,11 +344,30 @@ force_renew() {
 	ensure_service_active || return 1
 	TARGET_SECTION="${1:-}"
 	FORCE_RENEW=1
-	export TARGET_SECTION FORCE_RENEW
+	AUTO_TRIGGER=0
+	export TARGET_SECTION FORCE_RENEW AUTO_TRIGGER
 	ensure_cron
 	echo "Forcing certificate issuance/renewal in the background; see system log for progress."
 	echo 'Issuances/renewals can be aborted with `service cert abort`.'
 	rc_procd load_and_run
+}
+
+auto_renew() {
+	enabled || return 0
+	grep -q '/etc/init.d/cert renew' /etc/crontabs/root 2>/dev/null || return 0
+	sync_bootstrap_cron
+	has_pending_bootstrap || return 0
+	TARGET_SECTION=""
+	FORCE_RENEW=0
+	AUTO_TRIGGER=1
+	export TARGET_SECTION FORCE_RENEW AUTO_TRIGGER
+	rc_procd load_and_run
+}
+
+sync_cron() {
+	enabled || return 0
+	grep -q '/etc/init.d/cert renew' /etc/crontabs/root 2>/dev/null || return 0
+	sync_bootstrap_cron
 }
 
 abort() {

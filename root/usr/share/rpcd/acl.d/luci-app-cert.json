@@ -8,7 +8,7 @@
 			},
 			"uci": [ "cert", "ddns" ],
 			"ubus": {
-				"luci.cert": [ "get_status", "get_dnsinfo", "get_logs" ]
+				"luci.cert": [ "get_status", "get_dnsinfo", "get_logs", "probe_readiness" ]
 			}
 		},
 		"write": {

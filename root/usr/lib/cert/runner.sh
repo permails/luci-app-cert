@@ -11,6 +11,7 @@ export NO_TIMESTAMP=1
 
 : "${section:=}"
 : "${FORCE_RENEW:=0}"
+: "${AUTO_TRIGGER:=0}"
 : "${debug:=0}"
 : "${log_level:=}"
 [ "$log_level" = "debug" ] && debug=1
@@ -143,6 +144,68 @@ run_acmesh_with_logs() {
 	return "$rc"
 }
 
+clear_auto_backoff() {
+	rm -f "$STATUS_DIR/backoff.$section" 2>/dev/null || true
+}
+
+check_auto_backoff() {
+	local bf="$STATUS_DIR/backoff.$section"
+	[ -f "$bf" ] || return 0
+	local now next_try attempts
+	now=$(date +%s 2>/dev/null || echo 0)
+	attempts=$(sed -n 's/^attempts=//p' "$bf" 2>/dev/null | head -n 1)
+	next_try=$(sed -n 's/^next_try=//p' "$bf" 2>/dev/null | head -n 1)
+	case "${next_try:-0}" in *[!0-9]*) next_try=0 ;; esac
+	if [ "$now" -lt "${next_try:-0}" ]; then
+		log debug "Deferring automatic issuance for $section ($main_domain); backoff active for $((next_try - now))s (attempt ${attempts:-1})"
+		return 1
+	fi
+	return 0
+}
+
+record_auto_backoff() {
+	local bf="$STATUS_DIR/backoff.$section"
+	local prev=0 attempts delay now tmp
+	[ -f "$bf" ] && prev=$(sed -n 's/^attempts=//p' "$bf" 2>/dev/null | head -n 1)
+	case "${prev:-0}" in *[!0-9]*) prev=0 ;; esac
+	attempts=$((prev + 1))
+	case "$attempts" in
+		1) delay=300 ;;
+		2) delay=1800 ;;
+		3) delay=7200 ;;
+		*) delay=43200 ;;
+	esac
+	now=$(date +%s 2>/dev/null || echo 0)
+	mkdir -p "$STATUS_DIR" 2>/dev/null || true
+	tmp="$STATUS_DIR/.backoff.$section.$$"
+	{
+		printf 'attempts=%s\n' "$attempts"
+		printf 'next_try=%s\n' "$((now + delay))"
+		printf 'delay=%s\n' "$delay"
+	} > "$tmp" 2>/dev/null && mv -f "$tmp" "$bf" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+	log warn "Issuance failed for $main_domain; retaining cert service and scheduling next retry in ${delay}s (attempt #$attempts)"
+}
+
+check_auto_readiness() {
+	command -v ucode >/dev/null 2>&1 || return 0
+	[ -f /usr/lib/cert/probe.uc ] || return 0
+	local out
+	out=$(ucode -e '
+		import { probe_readiness } from "/usr/lib/cert/probe.uc";
+		let r = probe_readiness({ section: ARGV[0] });
+		let s = r?.sections?.[ARGV[0]];
+		if (!s || !s.ready || (s.config_issues && length(s.config_issues) > 0)) {
+			printf("NOT_READY|%s|%s\n", s ? (s.code || "unknown") : "missing", s && s.config_issues ? join(",", s.config_issues) : "");
+			exit(1);
+		}
+		exit(0);
+	' "$section" 2>/dev/null) || {
+		log info "Auto-issuance waiting for readiness on $section ($main_domain): ${out:-not_ready}"
+		return 1
+	}
+	return 0
+}
+
 conf_get() {
 	local file="$1"
 	local key="$2"
@@ -271,8 +334,6 @@ get)
 		;;
 	esac
 
-	log info "Running ACME for $main_domain with validation_method $validation_method"
-	write_status "$section" "running" "Processing $main_domain ($validation_method)"
 	lock_file="$state_dir/acme-sh.lock"
 	if ! mkdir -p "$state_dir"; then
 		log err "Failed to create ACME state directory $state_dir"
@@ -315,6 +376,14 @@ get)
 		need_issue=1
 	fi
 
+	if [ "$need_issue" = 1 ] && [ "$AUTO_TRIGGER" = 1 ]; then
+		check_auto_backoff || exit 0
+		check_auto_readiness || exit 0
+	fi
+
+	log info "Running ACME for $main_domain with validation_method $validation_method"
+	write_status "$section" "running" "Processing $main_domain ($validation_method)"
+
 	if [ "$need_issue" = 0 ]; then
 		set --
 		[ "$debug" = 1 ] && set -- "$@" --debug
@@ -346,6 +415,8 @@ get)
 				exit 1
 			fi
 			printf '%s\n' "$sig_current" > "$domain_dir/.openwrt_cert.sig"
+			clear_auto_backoff
+			[ -x /etc/init.d/cert ] && /etc/init.d/cert sync_cron >/dev/null 2>&1 || true
 			$NOTIFY renewed
 			if [ -x /usr/lib/cert/deploy.sh ]; then
 				/usr/lib/cert/deploy.sh run_domain "$main_domain" || log err "Post-renewal deployment failed for $main_domain"
@@ -357,6 +428,8 @@ get)
 		2)
 			link_certs "$domain_dir" "$main_domain" || true
 			printf '%s\n' "$sig_current" > "$domain_dir/.openwrt_cert.sig"
+			clear_auto_backoff
+			[ -x /etc/init.d/cert ] && /etc/init.d/cert sync_cron >/dev/null 2>&1 || true
 			write_status "$section" "valid" "Certificate is valid (renewal not due yet)"
 			exit 0
 			;;
@@ -475,6 +548,8 @@ get)
 			exit 1
 		fi
 		printf '%s\n' "$sig_current" > "$domain_dir/.openwrt_cert.sig"
+		clear_auto_backoff
+		[ -x /etc/init.d/cert ] && /etc/init.d/cert sync_cron >/dev/null 2>&1 || true
 		$NOTIFY issued
 		if [ -x /usr/lib/cert/deploy.sh ]; then
 			/usr/lib/cert/deploy.sh run_domain "$main_domain" || log err "Post-issuance deployment failed for $main_domain"
@@ -495,14 +570,7 @@ get)
 		log err "Issuance failed for $main_domain (exit $status)"
 		write_status "$section" "failed" "Issuance failed for $main_domain (exit $status); check Certificate Log"
 		$NOTIFY issue-failed
-		has_cert=0
-		for _c in "$CERT_DIR"/*.fullchain.crt; do
-			[ -f "$_c" ] && { has_cert=1; break; }
-		done
-		if [ "$has_cert" -eq 0 ] && [ -x /etc/init.d/cert ]; then
-			log warn "No issued certificates exist after failure; stopping and disabling cert service."
-			(/etc/init.d/cert disable; /etc/init.d/cert stop) >/dev/null 2>&1 &
-		fi
+		record_auto_backoff
 		exit 1
 		;;
 	esac
