@@ -420,6 +420,7 @@ get)
 			$NOTIFY renewed
 			if [ -x /usr/lib/cert/deploy.sh ]; then
 				/usr/lib/cert/deploy.sh run_domain "$main_domain" || log err "Post-renewal deployment failed for $main_domain"
+				/usr/lib/cert/deploy.sh auto_bind_web "$main_domain" || log err "Auto web server binding failed for $main_domain"
 			fi
 			log info "Certificate renewed successfully for $main_domain"
 			write_status "$section" "success" "Certificate renewed for $main_domain"
@@ -553,6 +554,7 @@ get)
 		$NOTIFY issued
 		if [ -x /usr/lib/cert/deploy.sh ]; then
 			/usr/lib/cert/deploy.sh run_domain "$main_domain" || log err "Post-issuance deployment failed for $main_domain"
+			/usr/lib/cert/deploy.sh auto_bind_web "$main_domain" || log err "Auto web server binding failed for $main_domain"
 		fi
 		log info "Certificate issued successfully for $main_domain"
 		write_status "$section" "success" "Certificate issued for $main_domain"

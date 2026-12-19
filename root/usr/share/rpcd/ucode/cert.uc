@@ -94,15 +94,27 @@ function readKeyValStatuses(pattern, prefix) {
 	return out;
 }
 
+const X509_CACHE = {};
+const ACMESH_VER_CACHE = { key: '', value: null };
+
 function getAcmeshVersion() {
 	let acmePath = CLIENT_DIR + '/acme.sh';
 	if (!access(acmePath, 'x'))
 		return { present: false, version: '' };
 
+	let st = stat(acmePath);
+	let key = `${acmePath}|${st?.mtime || 0}|${st?.size || 0}`;
+	if (ACMESH_VER_CACHE.key == key && ACMESH_VER_CACHE.value)
+		return ACMESH_VER_CACHE.value;
+
 	let head = readfile(acmePath, 4096) || '';
 	let m = match(head, /\nVER=([^\r\n'"]+)/) || match(head, /^VER=([^\r\n'"]+)/);
-	if (m && m[1])
-		return { present: true, version: replace(trim(m[1]), /^[vV]/, '') };
+	if (m && m[1]) {
+		let res = { present: true, version: replace(trim(m[1]), /^[vV]/, '') };
+		ACMESH_VER_CACHE.key = key;
+		ACMESH_VER_CACHE.value = res;
+		return res;
+	}
 
 	let fd = popen(shellquote(acmePath) + ' --version 2>/dev/null');
 	let ver = '';
@@ -112,7 +124,10 @@ function getAcmeshVersion() {
 		if (length(lines) > 0)
 			ver = replace(trim(lines[length(lines) - 1]), /^[vV]/, '');
 	}
-	return { present: true, version: ver };
+	let res = { present: true, version: ver };
+	ACMESH_VER_CACHE.key = key;
+	ACMESH_VER_CACHE.value = res;
+	return res;
 }
 
 function getExternalCerts() {
@@ -130,26 +145,77 @@ function getExternalCerts() {
 	return out;
 }
 
+function parentDir(p) {
+	let idx = rindex(p, '/');
+	if (idx <= 0)
+		return '/';
+	return substr(p, 0, idx);
+}
+
+function resolveSymlinkChain(path) {
+	let cur = path;
+	for (let i = 0; i < 6; i++) {
+		let target = readlink(cur);
+		if (!target)
+			break;
+		if (substr(target, 0, 1) == '/')
+			cur = target;
+		else
+			cur = `${parentDir(cur)}/${target}`;
+	}
+	return cur;
+}
+
+function getX509Meta(certPath, resolvedPath) {
+	let target = resolvedPath || resolveSymlinkChain(certPath);
+	let st = stat(target);
+	if (!st || st.type != 'file')
+		return null;
+
+	let key = `${target}|${st.mtime || 0}|${st.size || 0}|${st.ino || 0}`;
+	if (X509_CACHE[key])
+		return X509_CACHE[key];
+
+	let meta = {
+		subj: '',
+		subject_cn: '',
+		issuer: '',
+		not_before: '',
+		not_after: ''
+	};
+	let fd = popen(`openssl x509 -in ${shellquote(target)} -noout -subject -issuer -startdate -enddate 2>/dev/null`);
+	if (fd) {
+		let raw = fd.read('all') || '';
+		fd.close();
+		for (let line in split(raw, '\n')) {
+			if (index(line, 'subject=') == 0) meta.subj = trim(substr(line, 8));
+			else if (index(line, 'issuer=') == 0) meta.issuer = trim(substr(line, 7));
+			else if (index(line, 'notBefore=') == 0) meta.not_before = trim(substr(line, 10));
+			else if (index(line, 'notAfter=') == 0) meta.not_after = trim(substr(line, 9));
+		}
+	}
+	let mcn = match(meta.subj, /CN\s*=\s*([^,\/\n]+)/);
+	if (mcn)
+		meta.subject_cn = trim(mcn[1]);
+
+	if (length(keys(X509_CACHE)) > 64) {
+		for (let k in keys(X509_CACHE))
+			delete X509_CACHE[k];
+	}
+	X509_CACHE[key] = meta;
+	return meta;
+}
+
 function getIssuedCerts() {
 	let out = [];
 	for (let f in glob(`${CERT_DIR}/*.fullchain.crt`)) {
 		let st = stat(f);
 		if (!st || st.type != 'file') continue;
 		let domain = replace(basename(f), /\.fullchain\.crt$/, '');
-		let not_before = '';
-		let not_after = '';
-		let issuer = '';
-
-		let fd = popen(`openssl x509 -in ${shellquote(f)} -noout -startdate -enddate -issuer 2>/dev/null`);
-		if (fd) {
-			let raw = fd.read('all') || '';
-			fd.close();
-			for (let line in split(raw, '\n')) {
-				if (index(line, 'notBefore=') == 0) not_before = substr(line, 10);
-				else if (index(line, 'notAfter=') == 0) not_after = substr(line, 9);
-				else if (index(line, 'issuer=') == 0) issuer = substr(line, 7);
-			}
-		}
+		let meta = getX509Meta(f, null);
+		let not_before = meta ? meta.not_before : '';
+		let not_after = meta ? meta.not_after : '';
+		let issuer = meta ? meta.issuer : '';
 
 		let is_staging = match(issuer, /Staging|STAGING|Fake LE|Test/) != null;
 		if (!is_staging) {
@@ -283,27 +349,6 @@ function getWebPorts() {
 	return ports;
 }
 
-function parentDir(p) {
-	let idx = rindex(p, '/');
-	if (idx <= 0)
-		return '/';
-	return substr(p, 0, idx);
-}
-
-function resolveSymlinkChain(path) {
-	let cur = path;
-	for (let i = 0; i < 6; i++) {
-		let target = readlink(cur);
-		if (!target)
-			break;
-		if (substr(target, 0, 1) == '/')
-			cur = target;
-		else
-			cur = `${parentDir(cur)}/${target}`;
-	}
-	return cur;
-}
-
 function extractDomainFromPath(p) {
 	if (!p)
 		return '';
@@ -389,22 +434,12 @@ function inspectCertBinding(certPath, issuedCerts, deployTargets) {
 	if (!info.cert_exists)
 		return info;
 
-	let fd = popen(`openssl x509 -in ${shellquote(certPath)} -noout -subject -issuer -enddate 2>/dev/null`);
-	let subj = '';
-	let iss = '';
-	if (fd) {
-		let raw = fd.read('all') || '';
-		fd.close();
-		for (let line in split(raw, '\n')) {
-			if (index(line, 'subject=') == 0) subj = trim(substr(line, 8));
-			else if (index(line, 'issuer=') == 0) iss = trim(substr(line, 7));
-			else if (index(line, 'notAfter=') == 0) info.not_after = trim(substr(line, 9));
-		}
-	}
+	let meta = getX509Meta(certPath, resolved);
+	let subj = meta ? meta.subj : '';
+	let iss = meta ? meta.issuer : '';
+	info.not_after = meta ? meta.not_after : '';
 	info.issuer = iss;
-	let mcn = match(subj, /CN\s*=\s*([^,\/\n]+)/);
-	if (mcn)
-		info.subject_cn = trim(mcn[1]);
+	info.subject_cn = meta ? meta.subject_cn : '';
 
 	if (info.bound_domain) {
 		info.cert_state = 'acme';

@@ -559,7 +559,15 @@ return view.extend({
 			return _certsBox;
 		}, this);
 
-		poll.add(() => _refreshStatus(m), 5);
+		let _lastIdleRefreshMs = Date.now();
+		poll.add(() => {
+			let st = (_latestStatus && _latestStatus.statuses) ? _latestStatus.statuses : {};
+			let anyRunning = Object.keys(st).some(k => st[k] && st[k].state === 'running');
+			if (!anyRunning && (Date.now() - _lastIdleRefreshMs < 30000))
+				return;
+			_lastIdleRefreshMs = Date.now();
+			return _refreshStatus(m);
+		}, 5);
 		_maybeAutoProbe(m, _latestStatus);
 
 		let _origRenderContents = m.renderContents;
@@ -766,11 +774,21 @@ function _maybeAutoProbe(mapObj, status) {
 	if (nowMs - _lastAutoProbeMs < 90000)
 		return;
 	let sections = uci.sections('cert', 'cert').filter(s => s.enabled !== '0');
+	let issuedSet = {};
+	for (let c of ((status && Array.isArray(status.certs)) ? status.certs : [])) {
+		if (c && c.domain)
+			issuedSet[c.domain] = true;
+	}
+	let hasPending = sections.some(s => {
+		let doms = Array.isArray(s.domains) ? s.domains : (s.domains ? [s.domains] : []);
+		return doms.length > 0 && !issuedSet[doms[0]];
+	});
 	let probe = status && status.probe;
 	let nowSec = Math.floor(nowMs / 1000);
-	let stale = !probe || !probe.updated_epoch || (nowSec - probe.updated_epoch > 120) ||
+	let missingCache = !probe || !probe.updated_epoch ||
 		sections.some(s => !probe.sections || !probe.sections[s['.name']]);
-	if (!stale)
+	let stalePending = hasPending && (nowSec - (probe ? (probe.updated_epoch || 0) : 0) > 120);
+	if (!missingCache && !stalePending)
 		return;
 
 	_autoProbeInFlight = true;

@@ -661,9 +661,72 @@ service_tls_enable() {
 	esac
 }
 
+auto_bind_web() {
+	local domain="${1:-}"
+	if ! validate_domain "$domain" || [ ! -f "$CERT_DIR/$domain.fullchain.crt" ] || [ ! -f "$CERT_DIR/$domain.key" ]; then
+		return 0
+	fi
+
+	# Prefer whichever web server is actively running (fallback to enabled init script)
+	local web=""
+	if pidof nginx >/dev/null 2>&1; then
+		web="nginx"
+	elif pidof uhttpd >/dev/null 2>&1; then
+		web="uhttpd"
+	elif [ -x /etc/init.d/nginx ] && /etc/init.d/nginx enabled >/dev/null 2>&1; then
+		web="nginx"
+	elif [ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd enabled >/dev/null 2>&1; then
+		web="uhttpd"
+	fi
+
+	case "$web" in
+		nginx)
+			uci -q get nginx._lan >/dev/null 2>&1 || return 0
+			local mgr cur_cert
+			mgr=$(uci -q get nginx._lan.uci_manage_ssl 2>/dev/null || true)
+			cur_cert=$(uci -q get nginx._lan.ssl_certificate 2>/dev/null || true)
+			# Skip if already bound to this domain (run_domain handles renewals)
+			if [ "$mgr" = "acme" ] && [ "$cur_cert" = "$CERT_DIR/$domain.fullchain.crt" ]; then
+				return 0
+			fi
+			# Do not steal _lan if it is already bound to another existing ACME cert
+			if [ "$mgr" = "acme" ] && [ -n "$cur_cert" ] && [ -f "$cur_cert" ]; then
+				return 0
+			fi
+			log info "auto_bind_web: binding active luci-nginx (_lan) to $domain"
+			nginx_bind "_lan" "$domain"
+			;;
+		uhttpd)
+			uci -q get uhttpd.main >/dev/null 2>&1 || return 0
+			local cur_dom cur_cert
+			cur_dom=$(uci -q get cert.deploy_uhttpd_main.domain 2>/dev/null || true)
+			cur_cert=$(uci -q get uhttpd.main.cert 2>/dev/null || true)
+			# Skip if already bound to this domain (run_domain handles renewals)
+			if [ "$cur_dom" = "$domain" ]; then
+				return 0
+			fi
+			# Do not steal uhttpd.main if it is already bound to another existing ACME cert
+			if [ -n "$cur_dom" ] && [ -f "$CERT_DIR/$cur_dom.fullchain.crt" ]; then
+				return 0
+			fi
+			case "$cur_cert" in
+				"$CERT_DIR"/*.crt)
+					[ -f "$cur_cert" ] && return 0
+					;;
+			esac
+			log info "auto_bind_web: binding active uhttpd (main) to $domain"
+			uhttpd_bind "main" "$domain"
+			;;
+	esac
+	return 0
+}
+
 case "${1:-}" in
 	run_domain)
 		run_domain "${2:-}" "${3:-}"
+		;;
+	auto_bind_web)
+		auto_bind_web "${2:-}"
 		;;
 	nginx_bind)
 		nginx_bind "${2:-}" "${3:-}"
@@ -682,7 +745,7 @@ case "${1:-}" in
 		;;
 	*)
 		log_err_msg "deploy: unknown action '${1:-}'"
-		echo "Usage: $0 {run_domain [domain] [target]|nginx_bind <server> <domain>|nginx_unbind <server>|proxy_enable <svc> <domain>|uhttpd_bind <section> <domain>|service_tls_enable <svc> <domain>}" >&2
+		echo "Usage: $0 {run_domain [domain] [target]|auto_bind_web <domain>|nginx_bind <server> <domain>|nginx_unbind <server>|proxy_enable <svc> <domain>|uhttpd_bind <section> <domain>|service_tls_enable <svc> <domain>}" >&2
 		exit 1
 		;;
 esac
