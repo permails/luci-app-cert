@@ -47,6 +47,7 @@ let _actionFeedback = null;
 let _actionFeedbackTimer = null;
 let _autoProbeInFlight = false;
 let _lastAutoProbeMs = 0;
+let _refreshInFlight = false;
 
 return view.extend({
 	load() {
@@ -75,23 +76,24 @@ return view.extend({
 			#maincontent ul.tabs > li:not(.active):hover { background: var(--background-color-high); background-image: none; color: var(--primary-color-high); }
 			#maincontent ul.tabs > li.active { background: var(--background-color-high); background-image: none; border-color: var(--border-color-low); color: var(--primary-color-high); font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08); }
 			#maincontent #cbi-cert { background: transparent; border: none; border-radius: 0; padding: 0; margin-bottom: 16px; }
-			#maincontent #cbi-cert > h2 { margin-top: 0 !important; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+			.cert-title-box { background: var(--background-color-high); border: 1px solid var(--border-color-low); border-radius: 10px; padding: 14px 18px; margin: 0 0 16px 0; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); }
+			.cert-title-box > h2 { margin: 0 !important; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 			#cert_service_badge { font-size: 12px; padding: 3px 10px; line-height: 1.4; }
-			#maincontent #cbi-cert > .cbi-map-descr { margin-bottom: 14px; }
+			.cert-title-box > .cbi-map-descr { margin: 6px 0 0 0 !important; color: var(--text-color-medium); }
 			#maincontent #cert_status_panel, #maincontent .cert-tables-box { background: var(--background-color-medium); background: color-mix(in srgb, var(--background-color-low) 60%, var(--background-color-high)); border: 1px solid var(--border-color-low); border-radius: 10px; padding: 18px 20px; margin: 0 0 16px 0; box-sizing: border-box; max-width: 100%; }
 			#maincontent .cert-tables-box { margin-bottom: 0; }
 			#maincontent .cert-tables-box > #cbi-cert-cert { margin-top: 0 !important; }
-			#modal_overlay > .modal.cbi-modal { border-radius: 10px; border: 1px solid var(--border-color-low); padding: 18px 22px 14px 22px; overflow: visible; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16); }
-			#modal_overlay > .modal.cbi-modal > h4 { max-width: none; width: auto; font-size: 16px; font-weight: 600; margin: -18px -22px 16px -22px; padding: 14px 22px; border-radius: 10px 10px 0 0; background: var(--background-color-medium); border-bottom: 1px solid var(--border-color-low); color: var(--text-color-high); }
-			#modal_overlay > .modal.cbi-modal #cbi-cert, #modal_overlay > .modal.cbi-modal .cbi-section { background: transparent; border: none; border-radius: 0; padding: 0; margin: 0; box-shadow: none; }
-			#modal_overlay > .modal.cbi-modal .cbi-tabmenu { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 0 0 16px 0; border-radius: 8px; background: var(--background-color-medium); border: 1px solid var(--border-color-low); }
-			#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li { height: auto; margin: 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-color-medium); transition: background 0.15s ease, color 0.15s ease; }
-			#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li > a { padding: 5px 13px; line-height: 1.4; font-size: 13px; border-radius: 6px; }
-			#modal_overlay > .modal.cbi-modal .cbi-tabmenu > .cbi-tab-disabled:hover { background: var(--background-color-high); color: var(--primary-color-high); }
-			#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li:not(.cbi-tab-disabled) { background: var(--background-color-high); border-color: var(--border-color-low); color: var(--primary-color-high); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
-			#modal_overlay > .modal.cbi-modal .cbi-value { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--border-color-low); }
-			#modal_overlay > .modal.cbi-modal .cbi-value:last-child { border-bottom: none; }
-			#modal_overlay > .modal.cbi-modal > .button-row { max-width: none; width: auto; margin: 14px -22px -14px -22px; padding: 12px 22px; border-radius: 0 0 10px 10px; background: var(--background-color-medium); border-top: 1px solid var(--border-color-low); }
+			#modal_overlay > .modal, #modal_overlay > .modal.cbi-modal { border-radius: 10px; border: 1px solid var(--border-color-low); padding: 18px 22px 14px 22px; overflow: visible; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16); }
+			#modal_overlay > .modal > h4, #modal_overlay > .modal.cbi-modal > h4 { max-width: none !important; width: auto !important; box-sizing: border-box; font-size: 16px; font-weight: 600; margin: -18px -22px 16px -22px; padding: 14px 22px; border-radius: 10px 10px 0 0; background: var(--background-color-medium); border-bottom: 1px solid var(--border-color-low); color: var(--text-color-high); }
+			#modal_overlay > .modal #cbi-cert, #modal_overlay > .modal .cbi-section, #modal_overlay > .modal.cbi-modal #cbi-cert, #modal_overlay > .modal.cbi-modal .cbi-section { background: transparent; border: none; border-radius: 0; padding: 0; margin: 0; box-shadow: none; }
+			#modal_overlay > .modal .cbi-tabmenu, #modal_overlay > .modal.cbi-modal .cbi-tabmenu { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 0 0 16px 0; border-radius: 8px; background: var(--background-color-medium); border: 1px solid var(--border-color-low); }
+			#modal_overlay > .modal .cbi-tabmenu > li, #modal_overlay > .modal.cbi-modal .cbi-tabmenu > li { height: auto; margin: 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--text-color-medium); transition: background 0.15s ease, color 0.15s ease; }
+			#modal_overlay > .modal .cbi-tabmenu > li > a, #modal_overlay > .modal.cbi-modal .cbi-tabmenu > li > a { padding: 5px 13px; line-height: 1.4; font-size: 13px; border-radius: 6px; }
+			#modal_overlay > .modal .cbi-tabmenu > .cbi-tab-disabled:hover, #modal_overlay > .modal.cbi-modal .cbi-tabmenu > .cbi-tab-disabled:hover { background: var(--background-color-high); color: var(--primary-color-high); }
+			#modal_overlay > .modal .cbi-tabmenu > li:not(.cbi-tab-disabled), #modal_overlay > .modal.cbi-modal .cbi-tabmenu > li:not(.cbi-tab-disabled) { background: var(--background-color-high); border-color: var(--border-color-low); color: var(--primary-color-high); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); }
+			#modal_overlay > .modal .cbi-value, #modal_overlay > .modal.cbi-modal .cbi-value { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--border-color-low); }
+			#modal_overlay > .modal .cbi-value:last-child, #modal_overlay > .modal.cbi-modal .cbi-value:last-child { border-bottom: none; }
+			#modal_overlay > .modal > .button-row, #modal_overlay > .modal.cbi-modal > .button-row { max-width: none !important; width: auto !important; box-sizing: border-box; margin: 14px -22px -14px -22px; padding: 12px 22px; border-radius: 0 0 10px 10px; background: var(--background-color-medium); border-top: 1px solid var(--border-color-low); }
 			.cert-combo { position: relative; width: 100%; max-width: 460px; }
 			.cert-combo-box { position: relative; display: flex; align-items: center; width: 100%; }
 			.cert-combo-input { width: 100% !important; max-width: none !important; padding-right: 54px !important; box-sizing: border-box; }
@@ -140,7 +142,7 @@ return view.extend({
 			.cert-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
 			.cert-card-title { font-size: 12px; font-weight: 600; color: var(--text-color-medium); }
 			.cert-card-body { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; flex: 1 1 auto; min-width: 0; max-width: 100%; }
-			.cert-card-main { font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--text-color-high); overflow-wrap: anywhere; word-break: break-word; }
+			.cert-card-main { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--text-color-high); overflow-wrap: anywhere; word-break: break-word; }
 			.cert-card-sub { font-size: 12px; color: var(--text-color-medium); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 			.cert-dot { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 			.cert-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
@@ -187,9 +189,11 @@ return view.extend({
 			:root[data-darkmode="true"] .cert-tag-err { color: var(--error-color-high); }
 			:root[data-darkmode="true"] .cert-tag-info { color: var(--primary-color-high); }
 			.cert-note { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); background: var(--background-color-medium); color: var(--text-color-high); box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+			.cert-note-ok { border-color: color-mix(in srgb, var(--success-color-high) 26%, var(--border-color-low)); background: color-mix(in srgb, var(--success-color-high) 6%, var(--background-color-high)); }
 			.cert-note-err { border-color: color-mix(in srgb, var(--error-color-high) 28%, var(--border-color-low)); background: color-mix(in srgb, var(--error-color-high) 6%, var(--background-color-high)); }
 			.cert-status-notice { margin-top: 12px; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; line-height: 1.5; border: 1px solid var(--border-color-low); background: var(--background-color-high); color: var(--text-color-high); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04); box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; display: flex; flex-direction: column; gap: 6px; }
 			.cert-status-notice-ok { background: color-mix(in srgb, var(--success-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--success-color-high) 22%, var(--border-color-low)); }
+			.cert-status-notice-warn { background: color-mix(in srgb, var(--warn-color-high) 8%, var(--background-color-high)); border-color: color-mix(in srgb, var(--warn-color-high) 36%, var(--border-color-low)); }
 			.cert-status-notice-info { background: color-mix(in srgb, var(--primary-color-high) 5%, var(--background-color-high)); border-color: color-mix(in srgb, var(--primary-color-high) 24%, var(--border-color-low)); }
 			.cert-status-notice-err { background: color-mix(in srgb, var(--error-color-high) 6%, var(--background-color-high)); border-color: color-mix(in srgb, var(--error-color-high) 28%, var(--border-color-low)); }
 			.cert-status-notice-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; min-width: 0; max-width: 100%; }
@@ -229,6 +233,7 @@ return view.extend({
 				#maincontent ul.tabs { margin: 0 0 12px 0; padding: 4px; background: color-mix(in srgb, var(--background-color-low) 60%, var(--background-color-high)); background-image: none; }
 				#maincontent ul.tabs > li { flex: 1 1 auto; justify-content: center; height: auto !important; }
 				#maincontent ul.tabs > li > a { width: 100%; text-align: center; padding: 6px 10px; line-height: 1.35; font-size: 13px; }
+				.cert-title-box { padding: 12px 14px; border-radius: 8px; margin-bottom: 12px; }
 				#maincontent #cert_status_panel, #maincontent .cert-tables-box { padding: 14px 12px; border-radius: 8px; margin-bottom: 12px; overflow-x: hidden; }
 				.cert-header-bar { flex-direction: column; align-items: stretch; gap: 8px; }
 				.cert-toolbar { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -239,7 +244,7 @@ return view.extend({
 				.cert-panel-body { overflow-x: hidden; }
 				.cert-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 				.cert-card { min-height: 82px; padding: 12px 13px; }
-				.cert-card-main { font-size: 16px; }
+				.cert-card-main { font-size: 14px; }
 				.cert-panel, #cbi-cert-cert { margin-top: 14px; }
 				.cert-panel-head, #cbi-cert-cert > h3 { min-width: 152px; max-width: 100%; height: 34px; padding: 0 12px; font-size: 13px; margin-bottom: 6px !important; }
 				.cert-panel .table.cbi-section-table, #cbi-cert-cert .table.cbi-section-table,
@@ -257,14 +262,14 @@ return view.extend({
 				#cbi-cert-cert .cbi-section-create { padding: 10px 12px; flex-wrap: wrap; box-sizing: border-box; }
 				#cbi-cert-cert .cbi-section-create > div, #cbi-cert-cert .cbi-section-create input[type="text"] { flex: 1 1 180px; width: 100%; min-width: 0; font-size: 16px; min-height: 36px; box-sizing: border-box; }
 				#cbi-cert-cert .cbi-section-create .cbi-button { min-height: 36px; }
-				#modal_overlay > .modal.cbi-modal { width: calc(100vw - 20px) !important; max-width: none !important; margin: 10px auto; padding: 14px 14px 12px 14px; border-radius: 10px; }
-				#modal_overlay > .modal.cbi-modal > h4 { margin: -14px -14px 12px -14px; padding: 12px 14px; font-size: 15px; }
-				#modal_overlay > .modal.cbi-modal > .button-row { margin: 12px -14px -12px -14px; padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-				#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li { flex: 1 1 auto; text-align: center; height: auto !important; }
-				#modal_overlay > .modal.cbi-modal .cbi-tabmenu > li > a { padding: 6px 10px; line-height: 1.35; font-size: 12.5px; }
-				#modal_overlay > .modal.cbi-modal .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 !important; }
-				#modal_overlay > .modal.cbi-modal .cbi-value > label.cbi-value-title { width: 100% !important; flex: 0 0 auto !important; height: auto !important; min-height: 0 !important; text-align: left !important; padding: 0 !important; margin: 0 0 2px 0 !important; }
-				#modal_overlay > .modal.cbi-modal .cbi-value > .cbi-value-field { width: 100% !important; flex: 0 0 auto !important; min-width: 0; max-width: 100%; margin-left: 0 !important; }
+				#modal_overlay > .modal, #modal_overlay > .modal.cbi-modal { width: calc(100vw - 20px) !important; max-width: none !important; margin: 10px auto; padding: 14px 14px 12px 14px; border-radius: 10px; }
+				#modal_overlay > .modal > h4, #modal_overlay > .modal.cbi-modal > h4 { margin: -14px -14px 12px -14px; padding: 12px 14px; font-size: 15px; }
+				#modal_overlay > .modal > .button-row, #modal_overlay > .modal.cbi-modal > .button-row { margin: 12px -14px -12px -14px; padding: 10px 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+				#modal_overlay > .modal .cbi-tabmenu > li, #modal_overlay > .modal.cbi-modal .cbi-tabmenu > li { flex: 1 1 auto; text-align: center; height: auto !important; }
+				#modal_overlay > .modal .cbi-tabmenu > li > a, #modal_overlay > .modal.cbi-modal .cbi-tabmenu > li > a { padding: 6px 10px; line-height: 1.35; font-size: 12.5px; }
+				#modal_overlay > .modal .cbi-value, #modal_overlay > .modal.cbi-modal .cbi-value { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 !important; }
+				#modal_overlay > .modal .cbi-value > label.cbi-value-title, #modal_overlay > .modal.cbi-modal .cbi-value > label.cbi-value-title { width: 100% !important; flex: 0 0 auto !important; height: auto !important; min-height: 0 !important; text-align: left !important; padding: 0 !important; margin: 0 0 2px 0 !important; }
+				#modal_overlay > .modal .cbi-value > .cbi-value-field, #modal_overlay > .modal.cbi-modal .cbi-value > .cbi-value-field { width: 100% !important; flex: 0 0 auto !important; min-width: 0; max-width: 100%; margin-left: 0 !important; }
 				.cert-combo, .cert-creds-wrap { max-width: 100%; }
 				.cert-combo-input, .cert-cred-input { font-size: 16px !important; min-height: 38px; }
 				.cert-combo-list { max-height: 42vh; }
@@ -273,7 +278,7 @@ return view.extend({
 			@media screen and (max-width: 520px) {
 				.cert-summary-grid { grid-template-columns: 1fr; }
 				.cert-panel .tr:not(.placeholder) > .td, #cbi-cert-cert .tr:not(.placeholder) > .td { flex: 1 1 100%; }
-				#modal_overlay > .modal.cbi-modal > .button-row > .btn, #modal_overlay > .modal.cbi-modal > .button-row > .cbi-button { flex: 1 1 auto; }
+				#modal_overlay > .modal > .button-row > .btn, #modal_overlay > .modal > .button-row > .cbi-button, #modal_overlay > .modal.cbi-modal > .button-row > .btn, #modal_overlay > .modal.cbi-modal > .button-row > .cbi-button { flex: 1 1 auto; }
 				.cert-deploy-grid { grid-template-columns: 1fr; }
 			}
 		`);
@@ -336,7 +341,7 @@ return view.extend({
 
 		o = s.taboption('general', form.ListValue, 'validation_method', _('Validation method'),
 			_('DNS-01 is recommended when running luci-nginx (no port conflict, supports wildcards).') +
-			(portWarning.length ? '<br /><span style="display:inline-block;margin-top:4px;font-size:12px;color:var(--text-color-medium);">' + portWarning.join(' ') + '</span>' : '')
+			(portWarning.length ? ' ' + portWarning.join(' ') : '')
 		);
 		o.value('dns', 'DNS-01 ' + _('DNS Challenge Validation'));
 		o.value('webroot', 'HTTP-01 ' + _('Webroot Challenge Validation'));
@@ -574,6 +579,14 @@ return view.extend({
 		m.renderContents = function () {
 			return Promise.resolve(_origRenderContents.apply(this, arguments)).then(node => {
 				let h2 = node.querySelector(':scope > h2');
+				let descr = node.querySelector(':scope > .cbi-map-descr');
+				if (h2 && !node.querySelector(':scope > .cert-title-box')) {
+					let titleBox = E('div', { 'class': 'cert-title-box' });
+					h2.parentNode.insertBefore(titleBox, h2);
+					titleBox.appendChild(h2);
+					if (descr) titleBox.appendChild(descr);
+				}
+				h2 = node.querySelector(':scope > .cert-title-box > h2') || h2;
 				if (h2 && !h2.querySelector('#cert_service_badge')) {
 					h2.appendChild(E('span', { 'id': 'cert_service_badge', 'class': 'cert-dot' }));
 				}
@@ -599,7 +612,10 @@ return view.extend({
 });
 
 function _refreshStatus(mapObj) {
-	return L.resolveDefault(callGetStatus(), {}).then(st => {
+	if (_refreshInFlight)
+		return Promise.resolve();
+	_refreshInFlight = true;
+	return callGetStatus().then(st => {
 		_latestStatus = (st && typeof st === 'object') ? st : {};
 		let statusInner = document.getElementById('cert_status_inner');
 		if (statusInner) {
@@ -609,6 +625,15 @@ function _refreshStatus(mapObj) {
 			_renderCertsPanel(_certsBox, _latestStatus, mapObj);
 		}
 		_maybeAutoProbe(mapObj, _latestStatus);
+	}).catch(err => {
+		console.warn('luci-app-cert: failed to refresh status:', err);
+		_setActionFeedback('warn', _('Failed to refresh status: %s').format((err && err.message) || String(err)));
+		let statusInner = document.getElementById('cert_status_inner');
+		if (statusInner) {
+			_renderStatusPanel(statusInner, _latestStatus, mapObj);
+		}
+	}).finally(() => {
+		_refreshInFlight = false;
 	});
 }
 
@@ -1219,8 +1244,8 @@ function _showDeployModal(domain, mapObj) {
 
 		if (modalStatus) {
 			bodyWrap.appendChild(E('div', {
-				'class': 'cert-note ' + (modalStatus.isErr ? 'cert-note-err' : ''),
-				'style': 'margin-top:0;' + (!modalStatus.isErr ? 'border-left-color:var(--success-color-high);' : '')
+				'class': 'cert-note ' + (modalStatus.isErr ? 'cert-note-err' : 'cert-note-ok'),
+				'style': 'margin-top:0;'
 			}, modalStatus.msg));
 		}
 
@@ -1588,6 +1613,8 @@ function _renderStatusPanel(container, status, mapObj) {
 	let noticeCls = 'cert-status-notice ';
 	if (issueItems.length > 0 || (hasFeedback && fbTone === 'err')) {
 		noticeCls += 'cert-status-notice-err';
+	} else if (hasFeedback && fbTone === 'warn') {
+		noticeCls += 'cert-status-notice-warn';
 	} else if (runningTasks.length > 0 || (hasFeedback && fbTone === 'info')) {
 		noticeCls += 'cert-status-notice-info';
 	} else {
